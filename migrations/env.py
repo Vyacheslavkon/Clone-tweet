@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, pool
 from application.models import FollowLink, Likes, Media, Tweet, User  # noqa: F401
 from core.db_base import Base
 from financial_bot.models import Transactions, UserBot  # noqa: F401
+from core.models.subscription import UsageQuota, Plan, Payment, Subscription  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

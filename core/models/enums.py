@@ -1,0 +1,39 @@
+from enum import Enum
+from sqlalchemy import Enum as SAEnum
+
+class PlanCode(str, Enum):
+    FREE = "free"
+    TRIAL = "trial"
+    PRO = "pro"
+
+
+class SubscriptionStatus(str, Enum):
+    ACTIVE = "active"
+    EXPIRED = "expired"
+    CANCELED = "canceled"
+
+
+class UsageMetric(str, Enum):
+    VOICE = "voice"
+    AI_WEEKLY = "ai_weekly"
+    AI_MONTHLY = "ai_monthly"
+
+
+class PaymentProvider(str, Enum):
+    SYSTEM = "system"
+    TELEGRAM_STARS = "telegram_stars"
+    YOOKASSA = "yookassa"
+    STRIPE = "stripe"
+
+
+class PaymentStatus(str, Enum):
+    PENDING = "pending"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    REFUNDED = "refunded"
+
+
+def _enum(e: type[Enum], name: str):
+
+    return SAEnum(e, name=name, native_enum=False, length=32,
+                  values_callable=lambda x: [m.value for m in x])

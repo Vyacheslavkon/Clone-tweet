@@ -1,6 +1,5 @@
 from datetime import datetime
 from decimal import Decimal
-from enum import Enum
 from typing import Any
 
 from sqlalchemy import (
@@ -16,41 +15,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import Enum as SAEnum
 
 
 from core.db_base import Base
+from core.models.enums import PlanCode, SubscriptionStatus, PaymentProvider, PaymentStatus, UsageMetric
 from financial_bot.models import UserBot
+from core.models.enums import _enum
 
-
-class PlanCode(str, Enum):
-    FREE = "free"
-    TRIAL = "trial"
-    PRO = "pro"
-
-
-class SubscriptionStatus(str, Enum):
-    ACTIVE = "active"
-    EXPIRED = "expired"
-    CANCELED = "canceled"
-
-
-class PaymentProvider(str, Enum):
-    SYSTEM = "system"  # Для free и trial
-    TELEGRAM_STARS = "telegram_stars"
-    YOOKASSA = "yookassa"
-    STRIPE = "stripe"
-
-
-class PaymentStatus(str, Enum):
-    PENDING = "pending"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    REFUNDED = "refunded"
-
-
-def _enum_values(enum_cls: type[Enum]) -> list[str]:
-    return [e.value for e in enum_cls]
 
 
 class Plan(Base):
@@ -58,12 +29,7 @@ class Plan(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[PlanCode] = mapped_column(
-        SAEnum(
-            PlanCode,
-            native_enum=False,
-            length=32,
-            values_callable=_enum_values,
-        ),
+        _enum(PlanCode, "plan_code"),
         unique=True,
         index=True,
     )
@@ -97,21 +63,17 @@ class Subscription(Base):
     plan_id: Mapped[int] = mapped_column(ForeignKey("plans.id", ondelete="RESTRICT"))
 
     status: Mapped[SubscriptionStatus] = mapped_column(
-        SAEnum(
-            SubscriptionStatus,
-            native_enum=False,
-            length=20,
-            values_callable=_enum_values,
-        ),
-        default=SubscriptionStatus.ACTIVE,
-        index=True,
+        _enum(SubscriptionStatus, "subscription_status"),
+        default=SubscriptionStatus.ACTIVE, index=True,
+
     )
 
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    canceled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
-    plan: Mapped["Plan"] = relationship("Plan", lazy="joined") # solution needed
+    plan: Mapped["Plan"] = relationship("Plan", lazy="raise")
     user: Mapped["UserBot"] = relationship("UserBot", back_populates="subscriptions")
     payments: Mapped[list["Payment"]] = relationship("Payment", back_populates="subscription")
 
@@ -139,12 +101,7 @@ class Payment(Base):
         ForeignKey("subscriptions.id", ondelete="SET NULL"), nullable=True, index=True
     )
     provider: Mapped[PaymentProvider] = mapped_column(
-        SAEnum(
-            PaymentProvider,
-            native_enum=False,
-            length=32,
-            values_callable=_enum_values,
-        ),
+        _enum(PaymentProvider, "payment_provider"),
         nullable=False,
     )
     external_payment_id: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -152,12 +109,7 @@ class Payment(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(precision=12, scale=2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     status: Mapped[PaymentStatus] = mapped_column(
-        SAEnum(
-            PaymentStatus,
-            native_enum=False,
-            length=20,
-            values_callable=_enum_values,
-        ),
+        _enum(PaymentStatus, "payment_status"),
         default=PaymentStatus.SUCCEEDED,
         index=True,
     )
@@ -179,29 +131,27 @@ class Payment(Base):
 
 
 
-class UsageQuota(Base):
-    __tablename__ = "usage_quotas"
+class UsageCounter(Base):
+
+    __tablename__ = "usage_counters"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users_bot.id", ondelete="CASCADE"))
+    period_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    metric: Mapped[UsageMetric] = mapped_column(
+        _enum(UsageMetric, "usage_metric"),
 
-    period_key: Mapped[str] = mapped_column(String(32))
-
-    voice_used: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    weekly_reports_used: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-    monthly_reports_used: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
-
+        nullable=False,
+    )
+    used: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
 
     __table_args__ = (
-        CheckConstraint("voice_used >= 0", name="ck_usage_quotas_voice_non_negative"),
-        CheckConstraint(
-            "weekly_reports_used >= 0", name="ck_usage_quotas_weekly_reports_non_negative"
-        ),
-        CheckConstraint(
-            "monthly_reports_used >= 0", name="ck_usage_quotas_monthly_reports_non_negative"
-        ),
-        Index("uq_user_period_quota", "user_id", "period_key", unique=True),
+        UniqueConstraint("user_id", "period_key", "metric", name="uq_usage_user_period_metric"),
+        CheckConstraint("used >= 0", name="ck_usage_used_nonneg"),
     )
+
+
+# move models is UserBot, Transactions.
