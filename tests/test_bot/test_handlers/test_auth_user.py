@@ -7,7 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_bot.handlers.common import global_error_handler
-from financial_bot.models import UserBot
+#from core.models.models import UserBot
+from core.models.user import UserBot
 from tests.test_bot.utils import called_bot, keyboard_check, keyboards
 
 main_menu, _ = keyboards()

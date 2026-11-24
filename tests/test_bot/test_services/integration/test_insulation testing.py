@@ -1,6 +1,7 @@
 from sqlalchemy import select
 
-from financial_bot.models import UserBot
+#from core.models.models import UserBot
+from core.models.user import UserBot
 
 
 async def test_session_rolls_back_between_tests_part1(test_session):

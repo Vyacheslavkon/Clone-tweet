@@ -11,7 +11,9 @@ from sqlalchemy.sql import exists
 
 from financial_bot.exceptions import UserNotFoundError
 from financial_bot.general_utils import get_today_boundaries_utc
-from financial_bot.models import TransactionItems, Transactions, UserBot
+#from core.models.models import TransactionItems, Transactions, UserBot
+from core.models.transactions import TransactionItems, Transactions
+from core.models.user import UserBot
 from financial_bot.schemas import AddData, CreateUser, Plan
 from services.schemas import ReceiptListAnalysisSchema
 

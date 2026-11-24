@@ -9,7 +9,7 @@ import redis
 from celery.exceptions import Retry
 from sqlalchemy import func, select
 
-from financial_bot.models import TransactionItems, Transactions
+from core.models.transactions import TransactionItems, Transactions
 from financial_bot.repositories import delete_check, save_receipt_to_db
 from financial_bot.tasks.ai import process_expense_task
 from services.pipelines import async_process_receipt

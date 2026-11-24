@@ -5,7 +5,8 @@ from redis import RedisError
 from sqlalchemy import select
 
 from financial_bot.filters import DeleteTransactionCallback
-from financial_bot.models import Transactions
+#from core.models.models import Transactions
+from core.models.transactions import Transactions
 from financial_bot.repositories import create_user
 from financial_bot.schemas import CreateUser
 from financial_bot.states.amount_states import AmountState

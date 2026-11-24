@@ -42,7 +42,7 @@ TMP_AUDIO_DIR = "/tmp/financial_bot_stt"
 os.makedirs(TMP_AUDIO_DIR, exist_ok=True)
 
 
-@ai_router.message(I18nTextFilter("AI"), IsProUserFilter())
+@ai_router.message(I18nTextFilter("AI"))
 async def waiting_for_request(message: Message, state: FSMContext):
     await message.answer(_("Please, select request!"), reply_markup=request_ai())
     await state.set_state(AIState.waiting_for_request)

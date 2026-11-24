@@ -1,7 +1,8 @@
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from financial_bot.models import TransactionItems, Transactions
+#from core.models.models import TransactionItems, Transactions
+from core.models.transactions import TransactionItems, Transactions
 
 
 async def test_transaction_amount_must_be_positive(

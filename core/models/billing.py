@@ -19,7 +19,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from core.db_base import Base
 from core.models.enums import PlanCode, SubscriptionStatus, PaymentProvider, PaymentStatus, UsageMetric
-from financial_bot.models import UserBot
+from core.models.user import UserBot
 from core.models.enums import _enum
 
 
@@ -95,7 +95,7 @@ class Payment(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int] = mapped_column(
-        ForeignKey("users_bot.id", ondelete="CASCADE"), index=True
+        ForeignKey("users_bot.id", ondelete="RESTRICT"), index=True
     )
     subscription_id: Mapped[int | None] = mapped_column(
         ForeignKey("subscriptions.id", ondelete="SET NULL"), nullable=True, index=True
