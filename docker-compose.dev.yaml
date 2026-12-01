@@ -87,3 +87,4 @@ services:
     image: redis:7.4.2-alpine
     ports: ["127.0.0.1:6380:6379"]
     networks: [app-network]
+

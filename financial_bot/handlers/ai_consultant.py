@@ -30,7 +30,10 @@ from financial_bot.tasks.ai import (
     process_expense_task,
 )
 from services.analysis_cache import FinancialCacheService
+from services.billing.repositories import consume_quota
+from services.billing.utils import DenyReason
 from services.utils_pipelines import render_detailed_transactions
+from services.billing.utils import reason_text
 
 redis_url = os.getenv("ANALYSIS_CACHE_REDIS")
 if not redis_url:
@@ -108,6 +111,15 @@ async def handle_voice_receipt(
         await bot.download_file(file_info.file_path, destination=local_file_path)
 
         await state.clear()
+
+        # quota check
+        # decision = await consume_quota(session, user.id, "voice")
+        # await session.commit()  # сразу, чтобы снять блокировку
+        #
+        # if not decision.allowed:
+        #     text = reason_text(decision, _)
+        #     await message.answer(text)
+        #     return
 
         process_expense_task.delay(
             chat_id=message.chat.id,
@@ -230,6 +242,22 @@ async def handle_analytics_request(message: Message, state: FSMContext):
             )
 
             return
+
+    # quota check
+
+    # if days == 7:
+    #     metric = "weekly_report"
+    # else:
+    #     metric = "monthly_report"
+    #
+    # decision = await consume_quota(session, user.id, metric)
+    # await session.commit()  # сразу, чтобы снять блокировку
+    #
+    # if not decision.allowed:
+    #     text = reason_text(decision, _)
+    #     await message.answer(text)
+    #     return
+
 
     process_analysis_expense_task.delay(
         tg_id=message.from_user.id,

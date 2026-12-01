@@ -11,6 +11,7 @@ class SubscriptionStatus(str, Enum):
     ACTIVE = "active"
     EXPIRED = "expired"
     CANCELED = "canceled"
+    REFUNDED = "refunded"
 
 
 class UsageMetric(str, Enum):
