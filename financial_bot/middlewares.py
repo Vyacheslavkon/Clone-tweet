@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.ext.asyncio.session import AsyncSession
 
+from core.models import UserBot
 from financial_bot.repositories import get_user_by_id
 
 
@@ -108,3 +109,26 @@ class UserActivityMiddleware(BaseMiddleware):
             )
 
         return result
+
+
+class LazyUser:
+    def __init__(self, tg_id, session):
+        self._tg_id, self._session = tg_id, session
+        self._loaded, self._user = False, None
+
+    async def get(self) -> UserBot | None:
+        if not self._loaded:
+            self._user = await get_user_by_id(self._session, self._tg_id) if self._tg_id else None
+            self._loaded = True
+        return self._user
+
+
+class UserMiddleware(BaseMiddleware):
+    async def __call__(self, handler, event, data):
+        tg_user = getattr(event, "from_user", None)
+        session = data.get("session")
+        if tg_user and session:
+            data["user"] = LazyUser(tg_user, session)   # может быть None
+        return await handler(event, data)
+
+# change the code in handlers,  add user in arguments of handlers and delete request to database
