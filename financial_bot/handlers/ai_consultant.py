@@ -13,12 +13,14 @@ from loguru import logger
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.models import UserBot
 from financial_bot.filters import (
     DeleteTransactionCallback,
     I18nTextFilter,
     IsProUserFilter,
 )
 from financial_bot.keyboards.reply import get_main_menu, request_ai
+from financial_bot.middlewares import LazyUser
 from financial_bot.repositories import (
     delete_check,
     get_user_by_id,
@@ -72,7 +74,7 @@ async def waiting_purchases(message: Message, state: FSMContext):
 
 @ai_router.message(F.voice, AIState.waiting_for_receipt)
 async def handle_voice_receipt(
-    message: Message, session: AsyncSession, state: FSMContext, bot: Bot
+    message: Message, session: AsyncSession, state: FSMContext, bot: Bot, user: LazyUser
 ):
 
     if not message.from_user:
@@ -80,7 +82,9 @@ async def handle_voice_receipt(
 
     local_file_path = None
 
-    user = await get_user_by_id(session, message.from_user.id)
+    user = await user.get()
+    #user = await get_user_by_id(session, message.from_user.id)
+
     if not user:
         await message.answer(_("User not found. Please enter /start."))
         return
@@ -161,8 +165,10 @@ async def delete_batch_handler(
     callback_data: DeleteTransactionCallback,
     session: AsyncSession,
     cache_service: FinancialCacheService,
+    user: LazyUser
 ):
-    user = await get_user_by_id(session, callback.from_user.id)
+    #user = await get_user_by_id(session, callback.from_user.id)
+    user = await user.get()
 
     if not user:
         await callback.answer(_("User not found."), show_alert=True)
@@ -198,7 +204,7 @@ async def delete_batch_handler(
 
 
 @ai_router.message(I18nTextFilter("weekly data analysis", "monthly data analysis"))
-async def handle_analytics_request(message: Message, state: FSMContext):
+async def handle_analytics_request(message: Message, state: FSMContext, user: LazyUser):
 
     if not message.text or not message.from_user:
         return
@@ -243,6 +249,7 @@ async def handle_analytics_request(message: Message, state: FSMContext):
 
             return
 
+    user = await user.get()
     # quota check
 
     # if days == 7:
@@ -277,16 +284,17 @@ async def handle_analytics_request(message: Message, state: FSMContext):
 
 
 @ai_router.callback_query(F.data.startswith("show_detailed_report:"))
-async def handle_show_detailed_report(callback: CallbackQuery, session: AsyncSession):
+async def handle_show_detailed_report(callback: CallbackQuery, session: AsyncSession, user: LazyUser):
 
     if not callback.data:
         await callback.answer()
         return
 
     days = int(callback.data.split(":")[1])
-    user_id = callback.from_user.id
+    #user_id = callback.from_user.id
 
-    user = await get_user_by_id(session, user_id)
+    #user = await get_user_by_id(session, user_id)
+    user = await user.get()
 
     if not user or user.id is None:
         await callback.answer(
@@ -321,7 +329,7 @@ async def handle_show_detailed_report(callback: CallbackQuery, session: AsyncSes
     else:
         logger.warning(
             "Callback message is inaccessible or None during detailed report generation for user {user.id}",
-            user_id=user_id,
+            user_id=user.id,
         )
 
     await callback.answer()

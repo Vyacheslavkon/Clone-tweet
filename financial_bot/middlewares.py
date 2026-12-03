@@ -8,7 +8,7 @@ from loguru import logger
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from sqlalchemy.ext.asyncio.session import AsyncSession
-
+from  loguru import logger
 from core.models import UserBot
 from financial_bot.repositories import get_user_by_id
 
@@ -58,8 +58,13 @@ class MyI18nMiddleware(I18nMiddleware):
             user_id = event.from_user.id
             if session:
                 user = await get_user_by_id(session, user_id)
+
                 if user and user.language_code:
                     return str(user.language_code)
+            # lazy = data.get("user")
+            # db_user = await lazy.get() if lazy else None
+            # if db_user and db_user.language_code:
+            #     return str(db_user.language_code)
 
             return event.from_user.language_code or self.i18n.default_locale
 
@@ -128,7 +133,11 @@ class UserMiddleware(BaseMiddleware):
         tg_user = getattr(event, "from_user", None)
         session = data.get("session")
         if tg_user and session:
-            data["user"] = LazyUser(tg_user, session)   # может быть None
+            try:
+                #data["user"] = await get_user_by_id(session, tg_user.id)
+                data["user"] = LazyUser(tg_user.id, session)
+            except Exception as e:
+                logger.exception(f"Ошибка при получении пользователя {tg_user.id}: {e}")
         return await handler(event, data)
 
 # change the code in handlers,  add user in arguments of handlers and delete request to database

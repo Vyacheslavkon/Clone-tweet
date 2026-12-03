@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from financial_bot.filters import I18nTextFilter
 from financial_bot.handlers.utils import format_transaction_card
 from financial_bot.keyboards.inline import get_transaction_carousel_keyboard
+from financial_bot.middlewares import LazyUser
 from financial_bot.repositories import (
     delete_transaction_by_id,
     get_today_transactions,
@@ -22,12 +23,13 @@ router_del_transactions = Router()
 
 @router_del_transactions.message(I18nTextFilter("Delete today's data"))
 async def handle_delete_today_request(
-    message: Message, session: AsyncSession, state: FSMContext
+    message: Message, session: AsyncSession, state: FSMContext, user: LazyUser
 ) -> None:
     if not message.from_user:
         return
 
-    user = await get_user_by_id(session, message.from_user.id)
+    user = await user.get()
+    #user = await get_user_by_id(session, message.from_user.id)
 
     if not user:
         return
@@ -115,13 +117,15 @@ async def handle_carousel_delete(
     state: FSMContext,
     session: AsyncSession,
     cache_service: FinancialCacheService,
+    user: LazyUser
 ) -> None:
     if not callback.data:
         await callback.answer()
         return
 
     tx_id = int(callback.data.split(":")[1])
-    user = await get_user_by_id(session, callback.from_user.id)
+    user = await user.get()
+    #user = await get_user_by_id(session, callback.from_user.id)
 
     if not user or user.id is None:
         await callback.answer(_("User profile not found."), show_alert=True)

@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.config import REDIS_URL
+from core.models import UserBot
 from financial_bot.filters import I18nTextFilter
 from financial_bot.keyboards.inline import (
     get_category,
@@ -19,6 +20,7 @@ from financial_bot.keyboards.inline import (
     get_type,
 )
 from financial_bot.keyboards.reply import get_main_menu
+from financial_bot.middlewares import LazyUser
 from financial_bot.repositories import add_transaction, get_user_by_id
 from financial_bot.schemas import AddTransaction
 from financial_bot.states.amount_states import AmountState
@@ -138,9 +140,10 @@ async def end_with_callback(
     state: FSMContext,
     session: AsyncSession,
     cache_service: FinancialCacheService,
+    user: LazyUser
 ) -> None:
-    user = await get_user_by_id(session, callback.from_user.id)
-
+    #user = await get_user_by_id(session, callback.from_user.id)
+    user = await user.get()
     if not user:
         await callback.answer(
             _("User profile not found. Please type /start."), show_alert=True
@@ -171,12 +174,14 @@ async def end_with_message(
     state: FSMContext,
     session: AsyncSession,
     cache_service: FinancialCacheService,
+    user: LazyUser
 ) -> None:
 
     if not message.from_user:
         return
 
-    user = await get_user_by_id(session, message.from_user.id)
+    user = await user.get()
+    #user = await get_user_by_id(session, message.from_user.id)
 
     if not user:
         logger.error(
@@ -207,10 +212,12 @@ async def save_to_db_and_finish(
     state: FSMContext,
     session: AsyncSession,
     tg_id: int,
+    user: LazyUser
 ) -> None:
 
     data = await state.get_data()
-    user = await get_user_by_id(session, tg_id)
+    #user = await get_user_by_id(session, tg_id)
+    user = await user.get()
 
     if not user:
         logger.error("User with id {tg_id} not found in database", tg_id=tg_id)

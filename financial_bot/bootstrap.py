@@ -25,7 +25,7 @@ from financial_bot.handlers.transactions import router_tr
 from financial_bot.middlewares import (
     MyI18nMiddleware,
     SessionMiddleware,
-    UserActivityMiddleware,
+    UserActivityMiddleware, UserMiddleware,
 )
 from services.analysis_cache import FinancialCacheService
 from services.scheduled import setup_scheduler
@@ -84,6 +84,8 @@ def build_runtime() -> Runtime:
     i18n_mw = MyI18nMiddleware(i18n=i18n)
     dp.message.outer_middleware(i18n_mw)
     dp.callback_query.outer_middleware(i18n_mw)
+    dp.message.outer_middleware(UserMiddleware())
+    dp.callback_query.outer_middleware(UserMiddleware())
     dp.errors.middleware(SimpleI18nMiddleware(i18n))
     dp.update.outer_middleware(SimpleI18nMiddleware(i18n))
     dp.update.outer_middleware(UserActivityMiddleware())

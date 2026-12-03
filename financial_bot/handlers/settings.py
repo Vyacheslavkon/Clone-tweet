@@ -19,6 +19,7 @@ from financial_bot.keyboards.inline import (
     get_timezone_keyboard,
 )
 from financial_bot.keyboards.reply import get_main_menu, settings
+from financial_bot.middlewares import LazyUser
 from financial_bot.repositories import (
     get_user_by_id,
 )
@@ -43,7 +44,7 @@ async def handle_timezone_settings(message: Message) -> None:
 
 @settings_router.callback_query(F.data.startswith("set_tz:"))
 async def handle_timezone_selection(
-    callback: CallbackQuery, session: AsyncSession, cache_service: FinancialCacheService
+    callback: CallbackQuery, session: AsyncSession, cache_service: FinancialCacheService, user: LazyUser
 ) -> None:
     if not callback.data:
         await callback.answer()
@@ -55,7 +56,8 @@ async def handle_timezone_selection(
         await callback.answer(_("Invalid timezone."), show_alert=True)
         return
 
-    user = await get_user_by_id(session, callback.from_user.id)
+    user = await user.get()
+    #user = await get_user_by_id(session, callback.from_user.id)
     if not user:
         await callback.answer()
         return
@@ -120,6 +122,7 @@ async def handle_timezone_manual_input(
     session: AsyncSession,
     state: FSMContext,
     cache_service: FinancialCacheService,
+    user: LazyUser
 ) -> None:
     if not message.text or not message.from_user:
         await message.answer(
@@ -138,7 +141,8 @@ async def handle_timezone_manual_input(
         )
         return
 
-    user = await get_user_by_id(session, message.from_user.id)
+    user = await user.get()
+    #user = await get_user_by_id(session, message.from_user.id)
     if not user:
         await state.clear()
         return
@@ -165,13 +169,15 @@ async def _apply_timezone(
     session: AsyncSession,
     cache_service: FinancialCacheService,
     tz_value: str,
+    user: LazyUser
 ) -> None:
 
     if not is_valid_timezone(tz_value):
         await callback.answer(_("Invalid timezone."), show_alert=True)
         return
 
-    user = await get_user_by_id(session, callback.from_user.id)
+    user = await user.get()
+    #user = await get_user_by_id(session, callback.from_user.id)
     if not user:
         await callback.answer()
         return
@@ -206,7 +212,7 @@ async def handle_language_settings(message: Message):
 
 @settings_router.callback_query(F.data.startswith("set_lang:"))
 async def handle_language_selection(
-    callback: CallbackQuery, session: AsyncSession, cache_service: FinancialCacheService
+    callback: CallbackQuery, session: AsyncSession, cache_service: FinancialCacheService, user: LazyUser
 ) -> None:
     if not callback.data:
         await callback.answer()
@@ -218,7 +224,8 @@ async def handle_language_selection(
         await callback.answer(_("Unsupported language."), show_alert=True)
         return
 
-    user = await get_user_by_id(session, callback.from_user.id)
+    user = await user.get()
+    #user = await get_user_by_id(session, callback.from_user.id)
     if not user:
         await callback.answer()
         return
@@ -262,7 +269,7 @@ async def handle_currency_settings(message: Message) -> None:
 
 @settings_router.callback_query(F.data.startswith("set_cur:"))
 async def handle_currency_selection(
-    callback: CallbackQuery, session: AsyncSession, cache_service: FinancialCacheService
+    callback: CallbackQuery, session: AsyncSession, cache_service: FinancialCacheService, user: LazyUser
 ) -> None:
     if not callback.data:
         await callback.answer()
@@ -274,7 +281,8 @@ async def handle_currency_selection(
         await callback.answer(_("Unsupported currency."), show_alert=True)
         return
 
-    user = await get_user_by_id(session, callback.from_user.id)
+    user = await user.get()
+    #user = await get_user_by_id(session, callback.from_user.id)
     if not user:
         await callback.answer()
         return

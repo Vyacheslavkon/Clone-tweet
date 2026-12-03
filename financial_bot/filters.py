@@ -1,17 +1,13 @@
 from aiogram.filters import BaseFilter, Filter
 from aiogram.filters.callback_data import CallbackData
-from aiogram.types import Message
+from aiogram.types import Message, CallbackQuery
 from aiogram.utils.i18n import gettext as _
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from financial_bot.middlewares import LazyUser
 from financial_bot.repositories import get_user_by_id
-from datetime import datetime, timezone
+from services.billing.repositories import has_access
 
-from sqlalchemy import select
-
-from core.models.billing import Plan, Subscription
-from core.models.enums import PlanCode, SubscriptionStatus
-from core.models.user import UserBot
 
 class IsProUserFilter(Filter):
     async def __call__(self, message: Message, session: AsyncSession) -> bool:
@@ -40,26 +36,15 @@ class I18nTextFilter(BaseFilter):
         return message.text in translated_values
 
 
-class HasAIAccessFilter(Filter):
+class HasAccessFilter(Filter):
+    def __init__(self, metric: str) -> None:
+        self.metric = metric
 
-    async def __call__(self, message: Message, session: AsyncSession) -> bool:
-        if not message.from_user:
+    async def __call__(
+        self, event: Message | CallbackQuery, session: AsyncSession, user: LazyUser
+    ) -> bool | dict:
+        db_user = await user.get()
+        if db_user is None:
             return False
-
-        now = datetime.now(timezone.utc)
-
-        stmt = (
-            select(Subscription.id)
-            .join(UserBot, Subscription.user_id == UserBot.id)
-            .join(Plan, Subscription.plan_id == Plan.id)
-            .where(
-                UserBot.tg_id == message.from_user.id,
-                Subscription.status == SubscriptionStatus.ACTIVE,
-                Subscription.expires_at > now,
-                Plan.code.in_([PlanCode.PRO, PlanCode.TRIAL]),
-            )
-            .limit(1)
-        )
-
-        result = await session.scalar(stmt)
-        return result is not None
+        decision = await has_access(session, db_user.id, self.metric)
+        return {"access_decision": decision} if decision.allowed else False
