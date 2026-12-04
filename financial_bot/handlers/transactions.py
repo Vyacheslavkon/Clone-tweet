@@ -151,7 +151,7 @@ async def end_with_callback(
         return
 
     await state.update_data(description=None)
-    await save_to_db_and_finish(callback, state, session, callback.from_user.id)
+    await save_to_db_and_finish(callback, state, session, callback.from_user.id, user)
 
     try:
         await cache_service.invalidate_user_cache(user_id=user.id)
@@ -190,7 +190,7 @@ async def end_with_message(
         return
 
     await state.update_data(description=message.text)
-    await save_to_db_and_finish(message, state, session, message.from_user.id)
+    await save_to_db_and_finish(message, state, session, message.from_user.id, user)
 
     try:
         await cache_service.invalidate_user_cache(user_id=user.id)
@@ -212,12 +212,11 @@ async def save_to_db_and_finish(
     state: FSMContext,
     session: AsyncSession,
     tg_id: int,
-    user: LazyUser
+    user: UserBot
 ) -> None:
 
     data = await state.get_data()
     #user = await get_user_by_id(session, tg_id)
-    user = await user.get()
 
     if not user:
         logger.error("User with id {tg_id} not found in database", tg_id=tg_id)

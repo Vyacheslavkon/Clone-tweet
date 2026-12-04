@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-
+from typing import Callable
 
 QUOTA_METRICS: dict[str, str] = {
     "voice": "voice_limit",
@@ -56,8 +56,8 @@ def _parse_limit(features: dict, metric: str) -> int | None:
     return None
 
 
-def reason_text(decision: AccessDecision, _ ) -> str:
-
+def reason_text(decision: AccessDecision, _: Callable[[str], str] ) -> str:
+    assert decision.reason is not None
     text = {
         DenyReason.NO_SUBSCRIPTION: _("This feature needs a subscription."),
         DenyReason.FEATURE_NOT_IN_PLAN: _("Your plan does not include this feature."),

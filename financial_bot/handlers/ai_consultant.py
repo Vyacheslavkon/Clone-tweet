@@ -18,6 +18,7 @@ from financial_bot.filters import (
     DeleteTransactionCallback,
     I18nTextFilter,
     IsProUserFilter,
+    HasAccessFilter,
 )
 from financial_bot.keyboards.reply import get_main_menu, request_ai
 from financial_bot.middlewares import LazyUser
@@ -122,7 +123,7 @@ async def handle_voice_receipt(
         #
         # if not decision.allowed:
         #     text = reason_text(decision, _)
-        #     await message.answer(text)
+        #     await message.answer(text, reply_markup=get_main_menu(),)
         #     return
 
         process_expense_task.delay(
@@ -203,8 +204,8 @@ async def delete_batch_handler(
         await callback.message.edit_reply_markup(reply_markup=None)
 
 
-@ai_router.message(I18nTextFilter("weekly data analysis", "monthly data analysis"))
-async def handle_analytics_request(message: Message, state: FSMContext, user: LazyUser):
+@ai_router.message(I18nTextFilter("weekly data analysis", "monthly data analysis"), HasAccessFilter)
+async def handle_analytics_request(message: Message, state: FSMContext, user: LazyUser, session: AsyncSession):
 
     if not message.text or not message.from_user:
         return
@@ -249,8 +250,8 @@ async def handle_analytics_request(message: Message, state: FSMContext, user: La
 
             return
 
-    user = await user.get()
-    # quota check
+    #user = await user.get()
+    #quota check
 
     # if days == 7:
     #     metric = "weekly_report"
@@ -259,11 +260,10 @@ async def handle_analytics_request(message: Message, state: FSMContext, user: La
     #
     # decision = await consume_quota(session, user.id, metric)
     # await session.commit()  # сразу, чтобы снять блокировку
-    #
     # if not decision.allowed:
-    #     text = reason_text(decision, _)
-    #     await message.answer(text)
-    #     return
+    #    text = reason_text(decision, _)
+    #    await message.answer(text, reply_markup=get_main_menu(),)
+    #    return
 
 
     process_analysis_expense_task.delay(

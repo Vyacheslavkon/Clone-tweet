@@ -88,10 +88,26 @@ async def test_full_transaction_flow(
     assert record.type == "expense"
     assert record.category == "food"
     assert record.description == "lunch in a cafe"
-    assert record.batch_id is not None  # new
+    assert record.batch_id is not None
 
     exp_text = test_i18n.gettext("❌ cancel operation")
     called_kb(mock_bot, exp_text)
+
+
+async def test_transaction_flow_skip_description(
+    test_dp, mock_bot, create_mock_update, test_session, test_i18n, test_user
+):
+    _, create_callback = create_mock_update
+    user_id = 12345
+
+    state = test_dp.fsm.get_context(bot=mock_bot, user_id=user_id, chat_id=user_id)
+    await state.set_state(AmountState.waiting_for_description)
+    await state.update_data(amount=500, type="expense", category="food")
+
+    cb_skip = create_callback(data="skip_description", user_id=user_id, update_id=1)
+    await test_dp.feed_update(mock_bot, cb_skip)
+
+    called_bot(mock_bot, test_i18n.gettext("Data saved successfully!"))
 
 
 async def test_cancel_transaction(
