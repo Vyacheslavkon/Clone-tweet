@@ -9,7 +9,7 @@ import openai
 import pytest
 from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.redis import RedisStorage
-from aiogram.types import CallbackQuery, Chat, Message, TelegramObject, Update, User
+from aiogram.types import CallbackQuery, Chat, Message, TelegramObject, Update, User, ErrorEvent
 from aiogram.utils.i18n import I18n, I18nMiddleware
 from loguru import logger
 
@@ -156,6 +156,10 @@ def test_i18n():
     return I18n(path="financial_bot/locales", default_locale="en", domain="messages")
 
 
+async def raise_errors(event: ErrorEvent):
+    raise event.exception
+
+
 @pytest.fixture(scope="session")
 def dp_with_routers(test_i18n):  # requires test_i18n тоже scope="session"
     dp = Dispatcher()
@@ -181,6 +185,10 @@ def dp_with_routers(test_i18n):  # requires test_i18n тоже scope="session"
         if r is None:
             raise ValueError("One of the routers is not imported or is None")
         dp.include_router(r)
+
+    router.errors.handlers.clear()  # убрать боевой global_error_handler
+    router.errors.register(raise_errors)
+
     return dp
 
 

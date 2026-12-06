@@ -44,16 +44,22 @@ def period_key(now: datetime) -> str:
     return now.astimezone(timezone.utc).strftime("%Y-%m")
 
 
+# def _parse_limit(features: dict, metric: str) -> int | None:
+#     """None = метрики нет в тарифе, UNLIMITED = без ограничений, иначе лимит."""
+#     raw = features.get(QUOTA_METRICS[metric])
+#     if raw is True:
+#         return UNLIMITED
+#     if raw is None or raw is False:
+#         return None
+#     if isinstance(raw, int) and raw != 0:
+#         return raw
+#     return None
+
 def _parse_limit(features: dict, metric: str) -> int | None:
-    """None = метрики нет в тарифе, UNLIMITED = без ограничений, иначе лимит."""
     raw = features.get(QUOTA_METRICS[metric])
-    if raw is True:
-        return UNLIMITED
-    if raw is None or raw is False:
+    if not isinstance(raw, int) or isinstance(raw, bool) or raw == 0:
         return None
-    if isinstance(raw, int) and raw != 0:
-        return raw
-    return None
+    return raw
 
 
 def reason_text(decision: AccessDecision, _: Callable[[str], str] ) -> str:

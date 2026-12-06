@@ -134,10 +134,7 @@ class UserMiddleware(BaseMiddleware):
         session = data.get("session")
         if tg_user and session:
             try:
-                #data["user"] = await get_user_by_id(session, tg_user.id)
                 data["user"] = LazyUser(tg_user.id, session)
             except Exception as e:
                 logger.exception(f"Ошибка при получении пользователя {tg_user.id}: {e}")
         return await handler(event, data)
-
-# change the code in handlers,  add user in arguments of handlers and delete request to database
