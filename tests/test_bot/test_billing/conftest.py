@@ -43,7 +43,30 @@ async def _get_or_create_plan(factory, code: PlanCode, features: dict, days: int
 
 
 @pytest.fixture
-async def committed_user(real_factory):
+async def committed_plan(real_factory):
+    created: list[PlanCode] = []
+
+    async def _make(code: PlanCode, features: dict, days: int = 30) -> int:
+        async with real_factory() as s:
+            plan = await s.scalar(select(Plan).where(Plan.code == code))
+            if plan is None:
+                plan = Plan(code=code, name=code.value, duration_days=days, features=features)
+                s.add(plan)
+                created.append(code)
+            else:
+                plan.features = features
+            await s.commit()
+            return plan.id
+
+    yield _make
+
+    async with real_factory() as session:
+        await session.execute(delete(Plan).where(Plan.code.in_(created)))
+        await session.commit()
+
+
+@pytest.fixture
+async def committed_user(real_factory, committed_plan):
     """Пользователь с реальным коммитом и очисткой после теста."""
     async with real_factory() as s:
         user = UserBot(tg_id=uuid.uuid4().int % 10**12, first_name="race")
@@ -59,7 +82,7 @@ async def committed_user(real_factory):
 @pytest.fixture
 async def pro_subscription(real_factory, committed_user):
     plan_id = await _get_or_create_plan(
-        real_factory, PlanCode.PRO, {"voice_monthly": 5, "ai_analysis_monthly": -1, "charts": True}, days=30
+        real_factory, PlanCode.PRO, {"voice_limit": 5, "ai_analysis_monthly": -1, "charts": True}, days=30
     )
 
     async with real_factory() as s:
@@ -73,35 +96,37 @@ async def pro_subscription(real_factory, committed_user):
 
 @pytest.fixture
 async def make_sub(test_session):
-    async def _create_sub(
-        user_id: int,
-        expires_in: timedelta = timedelta(days=30),
-        status: str = "active",
-        features: dict | list | None = None,
-    ):
-        # 1. Создаём тариф с уникальным кодом/именем, чтобы не ловить конфликты
-        plan = Plan(  # <-- замени на название твоей модели тарифа
-            #code=f"plan_{uuid.uuid4().hex[:8]}",
-            code=PlanCode.PRO,
-            name="Test Plan",
-            features=features if features is not None else {"voice": 100},
-            currency="XTR",
-            duration_days=40,
-        )
-        test_session.add(plan)
-        await test_session.flush()  # получаем plan.id без коммита всей транзакции
+    default_features = {
+        "voice_limit": 100, "weekly_reports_limit": 5,
+        "monthly_reports_limit": 2, "charts": True,
+    }
 
-        # 2. Создаём подписку с расчётом даты окончания
+    async def _create(
+        user_id: int,
+        *,
+        code: PlanCode = PlanCode.PRO,
+        features: dict | None = None,
+        expires_in: timedelta = timedelta(days=40),
+        status: SubscriptionStatus = SubscriptionStatus.ACTIVE,
+    ) -> Subscription:
+        feats = default_features if features is None else features
+
+        plan = await test_session.scalar(select(Plan).where(Plan.code == code))
+        if plan is None:
+            plan = Plan(code=code, name=f"test {code.value}", duration_days=40,
+                        currency="XTR", features=feats)
+            test_session.add(plan)
+        else:
+            plan.features = feats          # новый dict, откатится вместе с тестом
+        await test_session.flush()
+
         now = datetime.now(timezone.utc)
-        sub = Subscription(  # <-- замени на название твоей модели подписки
-            user_id=user_id,
-            plan_id=plan.id,
-            status=status,
-            starts_at=now - timedelta(days=1),
-            expires_at=now + expires_in,  # если expires_in отрицательный, дата окажется в прошлом
+        sub = Subscription(
+            user_id=user_id, plan_id=plan.id, status=status,
+            starts_at=now - timedelta(days=1), expires_at=now + expires_in,
         )
         test_session.add(sub)
         await test_session.flush()
         return sub
 
-    return _create_sub
+    return _create
