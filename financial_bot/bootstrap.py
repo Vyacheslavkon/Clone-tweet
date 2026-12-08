@@ -22,6 +22,7 @@ from financial_bot.handlers.history import history_rout
 from financial_bot.handlers.reports import report_rout
 from financial_bot.handlers.settings import settings_router
 from financial_bot.handlers.transactions import router_tr
+from financial_bot.handlers.billing import billing_router
 from financial_bot.middlewares import (
     MyI18nMiddleware,
     SessionMiddleware,
@@ -83,6 +84,7 @@ def build_runtime() -> Runtime:
     dp.callback_query.outer_middleware(SessionMiddleware(bot_session_maker))
     dp.message.outer_middleware(UserMiddleware())
     dp.callback_query.outer_middleware(UserMiddleware())
+    dp.pre_checkout_query.outer_middleware(SessionMiddleware(bot_session_maker))
     i18n_mw = MyI18nMiddleware(i18n=i18n)
     dp.message.outer_middleware(i18n_mw)
     dp.callback_query.outer_middleware(i18n_mw)
@@ -99,6 +101,7 @@ def build_runtime() -> Runtime:
         ai_router,
         router_del_transactions,
         settings_router,
+        billing_router,
         router_fallback,
     ):
         dp.include_router(r)

@@ -23,7 +23,7 @@ async def register_webhook(bot, url: str, secret: str) -> None:
             await bot.set_webhook(
                 url=url,
                 secret_token=secret,
-                allowed_updates=["message", "callback_query"],
+                allowed_updates=["message", "callback_query", "pre_checkout_query"],
                 drop_pending_updates=False,
             )
             logger.info("Webhook registered: {url}", url=url)

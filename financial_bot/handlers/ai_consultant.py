@@ -117,14 +117,14 @@ async def handle_voice_receipt(
 
         await state.clear()
 
-        # quota check
-        # decision = await consume_quota(session, user.id, "voice")
-        # await session.commit()  # сразу, чтобы снять блокировку
-        #
-        # if not decision.allowed:
-        #     text = reason_text(decision, _)
-        #     await message.answer(text, reply_markup=get_main_menu(),)
-        #     return
+        #quota check
+        decision = await consume_quota(session, user.id, "voice")
+        await session.commit()  # сразу, чтобы снять блокировку
+
+        if not decision.allowed:
+            text = reason_text(decision, _)
+            await message.answer(text, reply_markup=get_main_menu(),)
+            return
 
         process_expense_task.delay(
             chat_id=message.chat.id,
@@ -250,20 +250,19 @@ async def handle_analytics_request(message: Message, state: FSMContext, user: La
 
             return
 
-    #user = await user.get()
-    #quota check
+    user = await user.get()
 
-    # if days == 7:
-    #     metric = "weekly_report"
-    # else:
-    #     metric = "monthly_report"
-    #
-    # decision = await consume_quota(session, user.id, metric)
-    # await session.commit()  # сразу, чтобы снять блокировку
-    # if not decision.allowed:
-    #    text = reason_text(decision, _)
-    #    await message.answer(text, reply_markup=get_main_menu(),)
-    #    return
+    if days == 7:
+        metric = "weekly_report"
+    else:
+        metric = "monthly_report"
+
+    decision = await consume_quota(session, user.id, metric)
+    await session.commit()  # сразу, чтобы снять блокировку
+    if not decision.allowed:
+       text = reason_text(decision, _)
+       await message.answer(text, reply_markup=get_main_menu(),)
+       return
 
 
     process_analysis_expense_task.delay(
