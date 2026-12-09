@@ -6,7 +6,8 @@ from decimal import Decimal
 from enum import Enum
 from typing import Any, cast # import for mypy
 
-
+from loguru import logger
+from redis import RedisError
 from sqlalchemy.engine import CursorResult  # import for mypy
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -14,11 +15,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
+from core.db_worker import get_isolated_session
 from core.models.billing import (
     Plan, PlanCode, Subscription, SubscriptionStatus, UsageCounter, PaymentProvider, Payment,
 )
 from core.models.enums import PaymentStatus
 from core.models.user import UserBot
+from services.analysis_cache import get_worker_cache_service
+from services.billing.idempotency import claim_once
+from services.billing.utils import parse_payload
 
 from services.billing.utils import (utcnow, AccessDecision, DenyReason,
                                     _parse_limit, UNLIMITED, period_key, GrantResult)
@@ -114,6 +119,7 @@ async def _upsert_increment(
         )
         .returning(UsageCounter.used)
     )
+
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
@@ -303,3 +309,43 @@ async def apply_refund(session: AsyncSession, provider: PaymentProvider, externa
             .values(status=SubscriptionStatus.REFUNDED, canceled_at=utcnow())
         )
     return True
+
+
+async def refund_unused_quota(user_id: int, metric: str, task_id: str) -> None:
+    cache = get_worker_cache_service()
+    try:
+        first = await claim_once(cache.client, f"refund:{task_id}")
+    except RedisError as e:
+        logger.error("Refund skipped, Redis down: {e}", e=e)   # лучше не вернуть, чем вернуть дважды
+        return
+    if not first:
+        return
+    session = get_isolated_session()
+    try:
+        await refund_quota(session, user_id, metric)
+        await session.commit()
+    finally:
+        await session.close()
+
+# async def store_event(session_maker, provider, external_id: str, payload: dict) -> None:
+#     async with session_maker() as s:            # отдельная сессия и коммит
+#         await s.execute(
+#             pg_insert(PaymentEvent)
+#             .values(provider=provider, external_id=external_id, payload=payload)
+#             .on_conflict_do_nothing(constraint="uq_payment_events_ext")
+#         )
+#         await s.commit()
+#
+#
+# async def process_event(session: AsyncSession, event: PaymentEvent) -> None:
+#     plan_code, user_id = parse_payload(event.payload["invoice_payload"])
+#     plan = await session.scalar(select(Plan).where(Plan.code == PlanCode(plan_code)))
+#     if plan is None:
+#         raise ValueError(f"unknown plan {plan_code}")
+#     await apply_payment(
+#         session, provider=event.provider, external_id=event.external_id,
+#         user_id=user_id, plan=plan,
+#         amount=Decimal(event.payload["total_amount"]), currency=event.payload["currency"],
+#         raw=event.payload,
+#     )
+#     event.processed_at = utcnow()

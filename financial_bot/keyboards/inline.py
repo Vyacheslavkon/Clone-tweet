@@ -204,3 +204,32 @@ def get_currency_keyboard() -> InlineKeyboardMarkup:
     for code, label in SUPPORTED_CURRENCIES:
         builder.row(InlineKeyboardButton(text=label, callback_data=f"set_cur:{code}"))
     return builder.as_markup()
+
+
+def plans_keyboard() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+
+    builder.add(InlineKeyboardButton(text=_("buy"), callback_data="buy"))
+
+    builder.add(InlineKeyboardButton(text=_("choose"), callback_data="choose"))
+
+    builder.adjust(1)
+    cancel_builder = cancel()
+    builder.attach(cancel_builder)
+
+    return builder.as_markup()
+
+
+def renew_keyboard() -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+
+    builder.add(InlineKeyboardButton(text=_("buy"), callback_data="buy"))
+
+    builder.add(InlineKeyboardButton(text=_("extend"), callback_data="extend"))
+
+    builder.add(InlineKeyboardButton(text=_("cancel subscription"), callback_data="stop_sub"))
+
+    builder.adjust(1)
+    cancel_builder = cancel()
+    builder.attach(cancel_builder)
+

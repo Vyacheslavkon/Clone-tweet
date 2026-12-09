@@ -52,6 +52,7 @@ def settings() -> ReplyKeyboardMarkup:
         KeyboardButton(text=_("Change language")),
         KeyboardButton(text=_("Change currency")),
     )
+    builder.row(KeyboardButton(text=_("My subscription")))
 
     builder.row(KeyboardButton(text=_("cancel")))
 

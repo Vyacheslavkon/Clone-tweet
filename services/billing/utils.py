@@ -72,3 +72,9 @@ def reason_text(decision: AccessDecision, _: Callable[[str], str] ) -> str:
 
     return text
 
+
+def parse_payload(payload: str) -> tuple[str, int]:
+    parts = payload.split(":")
+    if len(parts) != 4 or parts[0] != "plan" or parts[2] != "user":
+        raise ValueError("bad payload")
+    return parts[1], int(parts[3])

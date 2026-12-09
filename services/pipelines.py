@@ -23,6 +23,7 @@ from financial_bot.repositories import (
     save_receipt_to_db,
 )
 from services.analysis_cache import get_worker_cache_service
+from services.billing.repositories import refund_unused_quota
 from services.client import ai_service
 from services.exceptions import TruncatedResponseError
 from services.schemas import (
@@ -43,6 +44,9 @@ async def process_analysis_financial(
     tg_id: int,
     chat_id: int,
     days: int,
+    metric: str,
+    user_id: int,
+    task_id: int
 ) -> None:
     bot = get_shared_bot()
     session = get_isolated_session()
@@ -85,7 +89,7 @@ async def process_analysis_financial(
         await bot.send_message(
             chat_id=chat_id, text=msg_text, parse_mode=ParseMode.HTML
         )
-
+        await refund_unused_quota(user_id, metric, task_id)
         return
 
     actual_days = data["days_period"]
@@ -109,21 +113,13 @@ async def process_analysis_financial(
             "🚀 [CACHE HIT] OpenAI report successfully retrieved from cache for user. {user_id}",
             user_id=user.id,
         )
-
+        await refund_unused_quota(user_id, metric, task_id)
     else:
         logger.info(
             "⏳ [CACHE MISS] There is no cache. We are sending a heavy request to OpenAI for the user. {user_id}",
             user_id=user.id,
         )
 
-        # analysis_result = await ai_service.analysis_financial(
-        #     summary_data=data,
-        #     response_schema=response_schema,
-        #     days=days,
-        #     actual_days=actual_days,
-        #     locale=locale,
-        # )
-        # test
 
         try:
             analysis_result = await ai_service.analysis_financial(

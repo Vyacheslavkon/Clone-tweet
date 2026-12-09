@@ -270,6 +270,8 @@ async def handle_analytics_request(message: Message, state: FSMContext, user: La
         chat_id=message.chat.id,
         days=days,
         locale=message.from_user.language_code or "en",
+        metric=metric,
+        user_id = user.id
     )
 
     await state.clear()

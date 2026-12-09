@@ -99,11 +99,11 @@ def process_expense_task(
     name="financial_bot.ai.process_analysis_expense_task", bind=True, max_retries=3
 )
 def process_analysis_expense_task(
-    self, tg_id: int, chat_id: int, days: int, locale: str
+    self, tg_id: int, chat_id: int, days: int, locale: str, metric: str, user_id: int
 ) -> Dict[str, str] | None:
-
+    task_id = self.request.id
     try:
-        result = run_in_worker_loop(process_analysis_financial(tg_id, chat_id, days))
+        result = run_in_worker_loop(process_analysis_financial(tg_id, chat_id, days, metric, user_id, task_id))
 
         logger.info(
             "Successfully finished process_expense_analysis_task for user_id={user_id}",
