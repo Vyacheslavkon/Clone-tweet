@@ -46,7 +46,7 @@ async def process_analysis_financial(
     days: int,
     metric: str,
     user_id: int,
-    task_id: int
+    task_id: str | int
 ) -> None:
     bot = get_shared_bot()
     session = get_isolated_session()
@@ -71,7 +71,7 @@ async def process_analysis_financial(
         await bot.send_message(
             chat_id=chat_id, text=msg_text, parse_mode=ParseMode.HTML
         )
-
+        await refund_unused_quota(user_id, metric, task_id)
         return
 
     min_items_required = 5 if days == 7 else 12

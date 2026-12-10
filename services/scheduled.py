@@ -23,4 +23,6 @@ def setup_scheduler() -> AsyncIOScheduler:
         hour=11,
         minute=1,
     )
+    #scheduler.add_job() add alert_stuck_events()  and reconcile_events()
+
     return scheduler

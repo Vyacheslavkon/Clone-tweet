@@ -35,3 +35,4 @@ def send_monthly_stats_task(self: Any) -> None:
     except Exception:
         logger.exception("Critical error during monthly stats mailing.")
         raise
+

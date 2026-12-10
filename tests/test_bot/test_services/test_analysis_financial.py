@@ -17,6 +17,8 @@ from tests.test_bot.conftest import (
 
 TG_ID = 1328587577
 CHAT_ID = 1328587577
+USER_ID = 1
+METRIC = "test_metric"
 
 
 @pytest.fixture(autouse=True)
@@ -55,6 +57,9 @@ def test_analysis_cache_hit_skips_ai_call(
         chat_id=CHAT_ID,
         days=days,
         locale="en",
+        metric  = METRIC,
+        user_id = USER_ID
+
     )
 
     assert result.successful()
@@ -91,6 +96,8 @@ def test_analysis_cache_miss_calls_ai_and_writes_cache(
         chat_id=CHAT_ID,
         days=days,
         locale="en",
+        metric=METRIC,
+        user_id=USER_ID
     )
 
     assert result.successful()
@@ -119,6 +126,8 @@ def test_analysis_no_data_sends_early_message(
         chat_id=CHAT_ID,
         days=7,
         locale="en",
+        metric=METRIC,
+        user_id=USER_ID
     )
 
     assert result.successful()
@@ -158,6 +167,8 @@ def test_analysis_not_enough_items_sends_early_message(
         chat_id=CHAT_ID,
         days=days,
         locale="en",
+        metric=METRIC,
+        user_id=USER_ID
     )
 
     assert result.successful()
@@ -192,6 +203,8 @@ def test_analysis_threshold_differs_by_period(
         chat_id=CHAT_ID,
         days=days,
         locale="en",
+        metric=METRIC,
+        user_id=USER_ID
     )
 
     assert result.successful()
@@ -224,6 +237,8 @@ def test_analysis_survives_cache_read_failure(
         chat_id=CHAT_ID,
         days=7,
         locale="en",
+        metric=METRIC,
+        user_id=USER_ID
     )
 
     assert result.successful()
@@ -258,6 +273,8 @@ def test_analysis_survives_cache_write_failure(
         chat_id=CHAT_ID,
         days=7,
         locale="en",
+        metric=METRIC,
+        user_id=USER_ID
     )
 
     assert result.successful()
@@ -289,6 +306,8 @@ def test_analysis_retries_on_openai_error(
         chat_id=CHAT_ID,
         days=7,
         locale="en",
+        metric=METRIC,
+        user_id=USER_ID
     )
 
     assert (
@@ -329,6 +348,8 @@ def test_analysis_forbidden_error_silently_skips(
         chat_id=CHAT_ID,
         days=7,
         locale="en",
+        metric=METRIC,
+        user_id=USER_ID
     )
 
     assert result.successful()
@@ -364,6 +385,8 @@ def test_analysis_bad_request_sends_fallback_message(
         chat_id=CHAT_ID,
         days=7,
         locale="en",
+        metric=METRIC,
+        user_id=USER_ID
     )
 
     assert result.successful()
@@ -401,6 +424,8 @@ def test_analysis_generic_telegram_error_sends_fallback_and_succeeds(
         chat_id=CHAT_ID,
         days=7,
         locale="en",
+        metric=METRIC,
+        user_id=USER_ID
     )
 
     assert result.successful()
@@ -438,6 +463,8 @@ def test_analysis_rendering_failure_reraises_for_celery_monitoring(
             chat_id=CHAT_ID,
             days=7,
             locale="en",
+            metric=METRIC,
+            user_id=USER_ID
         )
 
     assert result.failed()

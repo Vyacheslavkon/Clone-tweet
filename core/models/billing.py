@@ -11,7 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     func,
-    text, Numeric, CheckConstraint, UniqueConstraint,
+    text, Numeric, CheckConstraint, UniqueConstraint, Text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -155,3 +155,16 @@ class UsageCounter(Base):
 
 
 # move models is UserBot, Transactions.
+
+class PaymentEvent(Base):
+    __tablename__ = "payment_events"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    provider: Mapped[PaymentProvider] = mapped_column(_enum(PaymentProvider, "payment_provider"))
+    external_id: Mapped[str] = mapped_column(String(255))
+    payload: Mapped[dict] = mapped_column(JSONB)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    __table_args__ = (UniqueConstraint("provider", "external_id", name="uq_payment_events_ext"),)

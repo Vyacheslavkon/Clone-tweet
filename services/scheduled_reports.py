@@ -164,3 +164,6 @@ async def send_monthly_stats() -> None:
             logger.error("Failed to execute bulk block update: {error}", error=e)
         finally:
             await block_session.close()
+
+
+

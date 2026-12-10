@@ -11,18 +11,18 @@ from redis import RedisError
 from sqlalchemy.engine import CursorResult  # import for mypy
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
 from core.db_worker import get_isolated_session
 from core.models.billing import (
-    Plan, PlanCode, Subscription, SubscriptionStatus, UsageCounter, PaymentProvider, Payment,
+    Plan, PlanCode, Subscription, SubscriptionStatus, UsageCounter, PaymentProvider, Payment, PaymentEvent,
 )
 from core.models.enums import PaymentStatus
 from core.models.user import UserBot
 from services.analysis_cache import get_worker_cache_service
-from services.billing.idempotency import claim_once
+from services.billing.idempotency import claim_once, release_claim
 from services.billing.utils import parse_payload
 
 from services.billing.utils import (utcnow, AccessDecision, DenyReason,
@@ -313,39 +313,94 @@ async def apply_refund(session: AsyncSession, provider: PaymentProvider, externa
 
 async def refund_unused_quota(user_id: int, metric: str, task_id: str) -> None:
     cache = get_worker_cache_service()
+    key = f"refund:{task_id}"
     try:
-        first = await claim_once(cache.client, f"refund:{task_id}")
+        if not await claim_once(cache.client, key):
+            return
     except RedisError as e:
-        logger.error("Refund skipped, Redis down: {e}", e=e)   # лучше не вернуть, чем вернуть дважды
+        logger.error("Refund skipped, Redis down: {e}", e=e)
         return
-    if not first:
-        return
+
     session = get_isolated_session()
     try:
         await refund_quota(session, user_id, metric)
         await session.commit()
+    except SQLAlchemyError:
+        logger.exception("Quota refund failed user_id={u} task={t}", u=user_id, t=task_id)
+        try:
+            await session.rollback()
+            await release_claim(cache.client, key)
+        except (SQLAlchemyError, RedisError) as e:
+            logger.error("Cleanup after failed refund also failed: {e}", e=e)
     finally:
         await session.close()
 
-# async def store_event(session_maker, provider, external_id: str, payload: dict) -> None:
-#     async with session_maker() as s:            # отдельная сессия и коммит
-#         await s.execute(
-#             pg_insert(PaymentEvent)
-#             .values(provider=provider, external_id=external_id, payload=payload)
-#             .on_conflict_do_nothing(constraint="uq_payment_events_ext")
-#         )
-#         await s.commit()
-#
-#
-# async def process_event(session: AsyncSession, event: PaymentEvent) -> None:
-#     plan_code, user_id = parse_payload(event.payload["invoice_payload"])
-#     plan = await session.scalar(select(Plan).where(Plan.code == PlanCode(plan_code)))
-#     if plan is None:
-#         raise ValueError(f"unknown plan {plan_code}")
-#     await apply_payment(
-#         session, provider=event.provider, external_id=event.external_id,
-#         user_id=user_id, plan=plan,
-#         amount=Decimal(event.payload["total_amount"]), currency=event.payload["currency"],
-#         raw=event.payload,
-#     )
-#     event.processed_at = utcnow()
+
+async def store_event(session_maker, provider, external_id: str, payload: dict) -> None:
+    async with session_maker() as s:
+        await s.execute(
+            pg_insert(PaymentEvent)
+            .values(provider=provider, external_id=external_id, payload=payload)
+            .on_conflict_do_nothing(constraint="uq_payment_events_ext")
+        )
+        await s.commit()
+
+
+async def process_event(session: AsyncSession, event: PaymentEvent) -> None:
+    plan_code, user_id = parse_payload(event.payload["invoice_payload"])
+    plan = await session.scalar(select(Plan).where(Plan.code == PlanCode(plan_code)))
+    if plan is None:
+        raise ValueError(f"unknown plan {plan_code}")
+    res = await apply_payment(
+        session, provider=event.provider, external_id=event.external_id,
+        user_id=user_id, plan=plan,
+        amount=Decimal(event.payload["total_amount"]), currency=event.payload["currency"],
+        raw=event.payload,
+    )
+    logger.info(f"Payment of user{user_id}: {res}")
+    event.processed_at = utcnow()
+
+
+
+async def reconcile_events(session_maker, limit: int = 50) -> int:
+    done = 0
+    async with session_maker() as s:
+        events = (await s.execute(
+            select(PaymentEvent)
+            .where(PaymentEvent.processed_at.is_(None),
+                   PaymentEvent.received_at < utcnow() - timedelta(minutes=2),
+                   PaymentEvent.attempts < 10)
+            .with_for_update(skip_locked=True).limit(limit)
+        )).scalars().all()
+        for ev in events:
+            ev.attempts += 1
+            try:
+                async with s.begin_nested():
+                    await process_event(s, ev)
+                done += 1
+            except Exception as exc:  # noqa: PIE786 - фиксируем причину, продолжаем остальные
+                ev.last_error = str(exc)[:500]
+                logger.error("Payment event {id} failed: {e}", id=ev.id, e=exc)
+        await s.commit()
+    return done
+
+
+async def alert_stuck_events(session_maker, bot, admin_id: int) -> int:
+    async with session_maker() as s:
+        stuck = (await s.execute(
+            select(PaymentEvent).where(
+                PaymentEvent.processed_at.is_(None),
+                PaymentEvent.attempts >= 10,
+                PaymentEvent.alerted_at.is_(None),     # новая колонка: не слать повторно
+            )
+        )).scalars().all()
+        for ev in stuck:
+            await bot.send_message(
+                admin_id,
+                f"⚠️ Payment needs manual action\n"
+                f"provider={ev.provider.value} id={ev.external_id}\n"
+                f"error={ev.last_error}",
+            )
+            ev.alerted_at = utcnow()
+        await s.commit()
+        return len(stuck)

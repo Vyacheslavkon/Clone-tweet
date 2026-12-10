@@ -13,6 +13,7 @@ from services.pipelines import (
     process_analysis_financial,
 )
 from services.worker_loop import run_in_worker_loop
+from services.billing.repositories import refund_unused_quota
 
 load_dotenv()
 
@@ -129,6 +130,7 @@ def process_analysis_expense_task(
             chat_id=chat_id,
         )
         run_in_worker_loop(notify_user_analysis_final_failure(chat_id, tg_id, locale))
+        run_in_worker_loop(refund_unused_quota(user_id, metric, task_id))
         raise
 
     except Exception:
