@@ -3,6 +3,9 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from financial_bot.tasks.vehicle_reports import (
     send_monthly_stats_task,
     send_weekly_stats_task,
+    reconcile_events_task,
+    alert_stuck_events, alert_stuck_events_task
+
 )
 
 
@@ -23,6 +26,21 @@ def setup_scheduler() -> AsyncIOScheduler:
         hour=11,
         minute=1,
     )
-    #scheduler.add_job() add alert_stuck_events()  and reconcile_events()
+    scheduler.add_job(
+        reconcile_events_task.delay,
+        "interval",
+        minutes=1,
+
+    )
+
+    scheduler.add_job(
+        alert_stuck_events_task.delay,
+        "interval",
+        minutes=5,
+        kwargs={"expires": 240}
+
+    )
+
+
 
     return scheduler

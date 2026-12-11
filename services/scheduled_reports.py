@@ -1,4 +1,5 @@
 import asyncio
+from datetime import timedelta
 
 from aiogram.exceptions import (
     TelegramAPIError,
@@ -6,9 +7,11 @@ from aiogram.exceptions import (
     TelegramRetryAfter,
 )
 from loguru import logger
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from core.db_worker import get_isolated_session
+from core.models.billing import PaymentEvent
 from financial_bot.handlers.utils import (
     formatters,
     get_month_boundaries,
@@ -22,7 +25,10 @@ from financial_bot.repositories import (
     get_plans_for_all_active_users,
     get_reports_for_all_active_users,
 )
+from services.billing.repositories import process_event
+from services.billing.utils import utcnow
 from services.utils_pipelines import get_translator
+from core.config import ADMIN_ID
 
 
 async def send_weekly_stats() -> None:
@@ -166,4 +172,49 @@ async def send_monthly_stats() -> None:
             await block_session.close()
 
 
+async def reconcile_events(limit: int = 20) -> None:
+    done = 0
+    async with get_isolated_session() as s:
+        events = (await s.execute(
+            select(PaymentEvent)
+            .where(PaymentEvent.processed_at.is_(None),
+                   PaymentEvent.received_at < utcnow() - timedelta(minutes=2),
+                   PaymentEvent.attempts < 10)
+            .with_for_update(skip_locked=True).limit(limit)
+        )).scalars().all()
+        for ev in events:
+            ev.attempts += 1
+            try:
+                async with s.begin_nested():
+                    await process_event(s, ev)
+                done += 1
+            except Exception as exc:  # noqa: PIE786 - фиксируем причину, продолжаем остальные
+                ev.last_error = str(exc)[:500]
+                logger.error("Payment event {id} failed: {e}", id=ev.id, e=exc)
+        await s.commit()
 
+    return done
+
+
+async def alert_stuck_events( ) -> None:
+    async with get_isolated_session() as s:
+        stuck = (await s.execute(
+            select(PaymentEvent).where(
+                PaymentEvent.processed_at.is_(None),
+                PaymentEvent.attempts >= 10,
+                PaymentEvent.alerted_at.is_(None),     # новая колонка: не слать повторно
+            )
+        )).scalars().all()
+        for ev in stuck:
+            try:
+                await get_shared_bot().send_message(
+                    ADMIN_ID,
+                    f"⚠️ Payment needs manual action\n"
+                    f"provider={ev.provider.value} id={ev.external_id}\n"
+                    f"error={ev.last_error}",
+                )
+                ev.alerted_at = utcnow()
+            except TelegramAPIError as e:
+                logger.error("Alert send failed for event {id}: {e}", id=ev.id, e=e)
+        await s.commit()
+        return len(stuck)
