@@ -32,6 +32,7 @@ def process_expense_task(
 ) -> Dict[str, str] | None:
     should_cleanup = True
 
+    task_id = self.request.id
     try:
         result = run_in_worker_loop(
             async_process_receipt(
@@ -74,6 +75,7 @@ def process_expense_task(
         run_in_worker_loop(
             notify_user_final_failure(chat_id, status_message_id, locale, db_user_id)
         )
+        run_in_worker_loop(refund_unused_quota(db_user_id, "voice", task_id))
         raise
 
     except Exception:

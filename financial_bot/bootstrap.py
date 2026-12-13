@@ -11,7 +11,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from loguru import logger
 from redis.asyncio import Redis
 
-from core.config import TOKEN_BOT
+from core.config import TOKEN_BOT, ADMIN_ID
 from core.database import bot_engine, bot_session_maker
 from financial_bot.handlers.adding_data import router_data
 from financial_bot.handlers.ai_consultant import ai_router
@@ -77,22 +77,26 @@ def build_runtime() -> Runtime:
     )
     dp = Dispatcher(storage=RedisStorage(redis=redis_fsm))
 
-    dp["admin_id"] = int(os.environ["ADMIN_ID"])
+    dp["admin_id"] = int(ADMIN_ID)
     dp["cache_service"] = FinancialCacheService(redis_client=redis_cache)
+    dp["session_maker"] = bot_session_maker # test
 
     dp.message.outer_middleware(SessionMiddleware(bot_session_maker))
     dp.callback_query.outer_middleware(SessionMiddleware(bot_session_maker))
     dp.message.outer_middleware(UserMiddleware())
     dp.callback_query.outer_middleware(UserMiddleware())
     dp.pre_checkout_query.outer_middleware(SessionMiddleware(bot_session_maker))
+    dp.pre_checkout_query.outer_middleware(UserMiddleware())
     i18n_mw = MyI18nMiddleware(i18n=i18n)
     dp.message.outer_middleware(i18n_mw)
     dp.callback_query.outer_middleware(i18n_mw)
+    dp.pre_checkout_query.outer_middleware(i18n_mw)
     dp.errors.middleware(SimpleI18nMiddleware(i18n))
     dp.update.outer_middleware(SimpleI18nMiddleware(i18n))
     dp.update.outer_middleware(UserActivityMiddleware())
 
     for r in (
+        billing_router,
         router,
         router_tr,
         router_data,
@@ -101,7 +105,6 @@ def build_runtime() -> Runtime:
         ai_router,
         router_del_transactions,
         settings_router,
-        billing_router,
         router_fallback,
     ):
         dp.include_router(r)

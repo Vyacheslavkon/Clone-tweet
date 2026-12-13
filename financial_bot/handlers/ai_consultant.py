@@ -334,3 +334,4 @@ async def handle_show_detailed_report(callback: CallbackQuery, session: AsyncSes
         )
 
     await callback.answer()
+

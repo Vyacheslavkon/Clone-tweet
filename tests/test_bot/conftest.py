@@ -1,5 +1,6 @@
 import sys
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -9,10 +10,13 @@ import openai
 import pytest
 from aiogram import Bot, Dispatcher
 from aiogram.fsm.storage.redis import RedisStorage
-from aiogram.types import CallbackQuery, Chat, Message, TelegramObject, Update, User, ErrorEvent
+from aiogram.types import CallbackQuery, Chat, Message, TelegramObject, Update, User, ErrorEvent, PreCheckoutQuery, \
+    SuccessfulPayment
 from aiogram.utils.i18n import I18n, I18nMiddleware
 from loguru import logger
+from sqlalchemy import select
 
+from core.models.enums import PlanCode
 from financial_bot.handlers.adding_data import router_data
 from financial_bot.handlers.ai_consultant import ai_router
 from financial_bot.handlers.common import router
@@ -20,13 +24,14 @@ from financial_bot.handlers.history import history_rout
 from financial_bot.handlers.reports import report_rout
 from financial_bot.handlers.settings import settings_router
 from financial_bot.handlers.transactions import router_tr
+from financial_bot.handlers.billing import billing_router
 from financial_bot.middlewares import SessionMiddleware, UserMiddleware
 from financial_bot.repositories import (
     add_data_for_user,
     add_transaction,
     create_user,
 )
-from financial_bot.schemas import AddData, CreateUser
+from financial_bot.schemas import AddData, CreateUser, Plan
 from services.analysis_cache import FinancialCacheService
 from services.celery_app import app as celery_app
 from services.client import AIService, Backend, ai_service
@@ -37,6 +42,7 @@ from services.schemas import (
     ReceiptListAnalysisSchema,
     WeeklyAnalysisResponse,
 )
+from core.models.billing import Plan
 
 current_file_path = Path(__file__).resolve()
 base_dir = current_file_path.parent.parent.parent
@@ -167,13 +173,14 @@ def dp_with_routers(test_i18n):  # requires test_i18n тоже scope="session"
     # i18n_middleware = MyI18nMiddleware(i18n=test_i18n)
     # dp.update.outer_middleware(i18n_middleware)
     # dp.update.middleware(SessionMiddleware())
-    for observer in (dp.message, dp.callback_query):
+    for observer in (dp.message, dp.callback_query, dp.pre_checkout_query):
         observer.outer_middleware(SessionMiddleware())  # session_pool берётся из data["session_pool"]
         observer.outer_middleware(UserMiddleware())  # после сессии
         observer.outer_middleware(MyI18nMiddleware(i18n=test_i18n))
 
 
     for r in [
+        billing_router,
         router,
         router_tr,
         router_data,
@@ -243,6 +250,30 @@ def create_mock_update(mock_bot):
         return Update(update_id=update_id, callback_query=callback_query)
 
     return _create_message, _create_callback
+
+
+@pytest.fixture
+def create_payment_updates(mock_bot):
+    def _user(uid: int) -> User:
+        return User(id=uid, is_bot=False, first_name="TestUser", language_code="en")
+
+    def pre_checkout(payload: str, user_id: int, update_id: int, amount: int = 100, currency: str = "XTR"):
+        q = PreCheckoutQuery(id=f"pcq-{update_id}", from_user=_user(user_id), currency=currency,
+                             total_amount=amount, invoice_payload=payload, bot=mock_bot)
+        return Update(update_id=update_id, pre_checkout_query=q)
+
+    def paid(payload: str, user_id: int, update_id: int, charge_id: str, amount: int = 100, currency: str = "XTR"):
+        msg = Message(
+            message_id=update_id, date=datetime.now(), chat=Chat(id=user_id, type="private"),
+            from_user=_user(user_id), bot=mock_bot,
+            successful_payment=SuccessfulPayment(
+                currency=currency, total_amount=amount, invoice_payload=payload,
+                telegram_payment_charge_id=charge_id, provider_payment_charge_id=charge_id),
+        )
+        return Update(update_id=update_id, message=msg)
+
+    return pre_checkout, paid
+
 
 
 @pytest.fixture
@@ -599,3 +630,22 @@ def status_error():
 @pytest.fixture
 def conn_error():
     return openai.APIConnectionError(request=REQ)
+
+
+def pre_checkout_answer(mock_bot):
+    for c in mock_bot.call_args_list:
+        if c.args and c.args[0].__class__.__name__ == "AnswerPreCheckoutQuery":
+            return c.args[0]
+    raise AssertionError("AnswerPreCheckoutQuery was not sent")
+
+
+@pytest.fixture
+async def pro_plan(test_session):
+    plan = await test_session.scalar(select(Plan).where(Plan.code == PlanCode.PRO))
+    if plan is None:
+        plan = Plan(code=PlanCode.PRO, name="Pro", duration_days=30)
+        test_session.add(plan)
+    plan.price_amount, plan.currency, plan.is_active = Decimal(100), "XTR", True
+    plan.features = {"voice_limit": 20, "weekly_reports_limit": 5, "monthly_reports_limit": 2, "charts": True}
+    await test_session.flush()
+    return plan

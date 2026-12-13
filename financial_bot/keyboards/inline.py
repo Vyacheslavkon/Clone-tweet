@@ -11,6 +11,7 @@ from financial_bot.general_utils import (
     SUPPORTED_LANGUAGES,
 )
 
+from core.models.billing import Plan
 
 def cancel() -> InlineKeyboardBuilder:
     builder = InlineKeyboardBuilder()
@@ -233,3 +234,16 @@ def renew_keyboard() -> InlineKeyboardMarkup:
     cancel_builder = cancel()
     builder.attach(cancel_builder)
 
+    return builder.as_markup()
+
+
+def get_plans(plans: list[Plan])-> InlineKeyboardMarkup :
+    builder = InlineKeyboardBuilder()
+    for p in plans:
+        builder.button(
+            text=f"{p.name} · {int(p.price_amount)} ⭐ · {p.duration_days} d",
+            callback_data=f"buy:{p.code.value}",
+        )
+    builder.adjust(1)
+
+    return builder.as_markup()

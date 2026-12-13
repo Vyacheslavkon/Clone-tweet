@@ -23,7 +23,7 @@ from core.models.enums import PaymentStatus
 from core.models.user import UserBot
 from services.analysis_cache import get_worker_cache_service
 from services.billing.idempotency import claim_once, release_claim
-from services.billing.utils import parse_payload
+from services.billing.utils import parse_payload, REFUND_WINDOW_DAYS, REFUND_MAX_USED_RATIO
 
 from services.billing.utils import (utcnow, AccessDecision, DenyReason,
                                     _parse_limit, UNLIMITED, period_key, GrantResult)
@@ -361,4 +361,18 @@ async def process_event(session: AsyncSession, event: PaymentEvent) -> None:
     event.processed_at = utcnow()
 
 
-
+async def refund_eligibility(session, payment: Payment) -> tuple[bool, str]:
+    if payment.status != PaymentStatus.SUCCEEDED:
+        return False, "not_succeeded"
+    if utcnow() - payment.created_at > timedelta(days=REFUND_WINDOW_DAYS):
+        return False, "window_expired"
+    used = await session.scalar(
+        select(func.coalesce(func.sum(UsageCounter.used), 0))
+        .where(UsageCounter.user_id == payment.user_id, UsageCounter.updated_at >= payment.created_at)
+    )
+    sub = await session.get(Subscription, payment.subscription_id)
+    plan = await session.get(Plan, sub.plan_id)
+    total = sum(v for k, v in plan.features.items() if k.endswith("_limit") and isinstance(v, int) and v > 0)
+    if total and used / total > REFUND_MAX_USED_RATIO:
+        return False, "too_much_used"
+    return True, "ok"

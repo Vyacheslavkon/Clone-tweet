@@ -13,6 +13,8 @@ QUOTA_METRICS: dict[str, str] = {
 
 UNLIMITED = -1
 
+REFUND_WINDOW_DAYS = 3
+REFUND_MAX_USED_RATIO = 0.10
 
 class DenyReason(str, Enum):
     NO_SUBSCRIPTION = "no_subscription"
@@ -37,6 +39,10 @@ class AccessDecision:
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def make_payload(plan_code: str, user_id: int) -> str:
+    return f"plan:{plan_code}:user:{user_id}"
 
 
 def period_key(now: datetime) -> str:

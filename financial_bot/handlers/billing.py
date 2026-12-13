@@ -1,115 +1,170 @@
 from decimal import Decimal
 
 from aiogram import F, Router
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import Command
 from aiogram.types import LabeledPrice, Message, PreCheckoutQuery, CallbackQuery
 from loguru import logger
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from core.models import Plan
+from core.models import Plan, UserBot
+from core.models.billing import PaymentEvent, Payment
 from core.models.enums import PlanCode, PaymentProvider
 from financial_bot.filters import I18nTextFilter
 from financial_bot.handlers.utils import to_local_time
-from financial_bot.keyboards.inline import plans_keyboard, renew_keyboard
+from financial_bot.keyboards.inline import plans_keyboard, renew_keyboard, get_plans
 from financial_bot.middlewares import LazyUser
 from aiogram.utils.i18n import gettext as _
 
-from services.billing.repositories import apply_payment, get_active_subscription #store_event, process_event
-from services.billing.utils import parse_payload
+from services.billing.repositories import apply_payment, get_active_subscription, \
+    store_event, process_event, apply_refund  # store_event, process_event
+from services.billing.utils import parse_payload, make_payload
 
 billing_router = Router()
 
-# 1. Выставить счёт
-@billing_router.callback_query(F.data.startswith("buy:"))
-async def send_invoice(callback: CallbackQuery, session: AsyncSession, user: LazyUser):
-    plan = await session.scalar(select(Plan).where(
-        Plan.code == PlanCode(callback.data.split(":", 1)[1]), Plan.is_active.is_(True)))
-    user_r = await user.get()
-    if plan is None or user is None:
-        await callback.answer(_("Plan not available."), show_alert=True)
+STARS = "XTR"
+PAID_PLANS = (PlanCode.PRO,)
+
+@billing_router.message(I18nTextFilter("Subscription"))
+async def show_plans(message: Message, session: AsyncSession, user: LazyUser) -> None:
+    db_user = await user.get()
+    if db_user is None:
         return
 
-    await callback.answer()
-    await callback.bot.send_invoice(
-        chat_id=callback.from_user.id,
+    plans = (await session.execute(
+        select(Plan).where(Plan.code.in_(PAID_PLANS), Plan.is_active.is_(True), Plan.currency == STARS)
+    )).scalars().all()
+
+    sub = await get_active_subscription(session, db_user.id)
+    header = (
+        _("Active until {d:%d.%m.%Y}. Buying extends it.").format(
+            d=to_local_time(sub.expires_at, db_user.timezone))
+        if sub else _("You have no active subscription.")
+    )
+
+    await message.answer(header, reply_markup=get_plans(plans))
+
+# 1. Выставить счёт
+@billing_router.callback_query(F.data.startswith("buy:"))
+async def send_invoice(callback: CallbackQuery, session: AsyncSession, user: LazyUser) -> None:
+    await callback.answer()                      # снимаем «часики» сразу
+    db_user = await user.get()
+    if db_user is None or not callback.data or not isinstance(callback.message, Message):
+        return
+
+    try:
+        code = PlanCode(callback.data.split(":", 1)[1])
+    except ValueError:
+        return
+    plan = await session.scalar(select(Plan).where(
+        Plan.code == code, Plan.is_active.is_(True), Plan.currency == STARS))
+    if plan is None or code not in PAID_PLANS or plan.price_amount <= 0:
+        await callback.message.answer(_("This plan is not available."))
+        return
+
+    await callback.message.answer_invoice(
         title=plan.name,
         description=_("Subscription for {days} days").format(days=plan.duration_days),
-        payload=f"plan:{plan.code.value}:user:{user_r.id}",
-        provider_token="",                      # для Stars пусто
-        currency="XTR",
+        payload=make_payload(plan.code.value, db_user.id),
+        provider_token="",                       # для Stars всегда пусто
+        currency=STARS,
         prices=[LabeledPrice(label=plan.name, amount=int(plan.price_amount))],
     )
 
 
-# 2. Предпроверка: на ответ ровно ~10 секунд
 @billing_router.pre_checkout_query()
-async def pre_checkout(query: PreCheckoutQuery, session: AsyncSession, user: LazyUser):
+async def pre_checkout(query: PreCheckoutQuery, session: AsyncSession, user: LazyUser) -> None:
+    """Нужно ответить за ~10 секунд. Никаких тяжёлых операций."""
+    error: str | None = None
     try:
-        _, plan_code, _, user_id = query.invoice_payload.split(":")
+        plan_code, payload_user_id = parse_payload(query.invoice_payload)
+        db_user = await user.get()
         plan = await session.scalar(select(Plan).where(
             Plan.code == PlanCode(plan_code), Plan.is_active.is_(True)))
-        user_r = await user.get()
-        valid = (
-            plan is not None and user is not None and user_r.id == int(user_id)
-            and query.currency == "XTR" and query.total_amount == int(plan.price_amount)
-        )
+
+        if db_user is None or db_user.id != payload_user_id:
+            error = _("This invoice belongs to another account.")
+        elif plan is None:
+            error = _("This plan is no longer available.")
+        elif query.currency != STARS or query.total_amount != int(plan.price_amount):
+            error = _("The price has changed. Please request a new invoice.")
     except (ValueError, TypeError):
-        valid = False
-    await query.answer(ok=valid, error_message=None if valid else "Order is no longer valid")
+        error = _("Invalid order.")
+
+    if error:
+        logger.warning("pre_checkout rejected user={u}: {e}", u=query.from_user.id, e=error)
+    await query.answer(ok=error is None, error_message=error)
 
 
-# 3. Деньги списаны
-# @billing_router.message(F.successful_payment)
-# async def on_paid(message: Message, session: AsyncSession, user: LazyUser):
-#     sp = message.successful_payment
-#     #n, plan_code, m, user_id = sp.invoice_payload.split(":")
-#     plan_code, user_id = parse_payload(sp.invoice_payload)
-#     plan = await session.scalar(select(Plan).where(Plan.code == PlanCode(plan_code)))
-#     user_r = await user.get()
-#     if plan is None or user is None or user_r.id != int(user_id):
-#         logger.critical("Paid, but cannot apply: charge={c} payload={p}",
-#                         c=sp.telegram_payment_charge_id, p=sp.invoice_payload)
-#         return
-#
-#     applied = await apply_payment(
-#         session, provider=PaymentProvider.TELEGRAM_STARS,
-#         external_id=sp.telegram_payment_charge_id,
-#         user_id=user_r.id, plan=plan,
-#         amount=Decimal(sp.total_amount), currency=sp.currency,
-#         raw=sp.model_dump(mode="json"),
-#     )
-#     await session.commit()
-#     if applied:
-#         await message.answer(_("✅ Subscription activated. Thank you!"))
 
-
-@billing_router.message(I18nTextFilter("My subscription"))
-async def my_subscription(message: Message, session: AsyncSession, user: LazyUser):
-    db_user = await user.get()
-    sub = await get_active_subscription(session, db_user.id)
-    if sub is None:
-        await message.answer(_("No active subscription."), reply_markup=plans_keyboard())
+@billing_router.message(F.successful_payment)
+async def on_paid(
+    message: Message,
+    session: AsyncSession,
+    session_maker: async_sessionmaker,
+    user: LazyUser,
+) -> None:
+    sp = message.successful_payment
+    if sp is None:
         return
-    ends = to_local_time(sub.expires_at, db_user.timezone)
-    await message.answer(
-        _("Plan: {p}\nActive until: {d:%d.%m.%Y}").format(p=sub.plan.name, d=ends),
-        reply_markup=renew_keyboard(),
-    )
+    charge_id = sp.telegram_payment_charge_id
+
+    # Шаг A: сохранить сырое событие в СВОЕЙ транзакции. Что бы дальше ни
+    # случилось, платёж уже зафиксирован у нас.
+    try:
+        await store_event(
+            session_maker, PaymentProvider.TELEGRAM_STARS, charge_id, sp.model_dump(mode="json"))
+    except Exception:  # noqa: PIE786 - последняя надежда: хотя бы залогировать идентификаторы
+        logger.critical("PAID BUT NOT STORED charge={c} user_tg={u} payload={p}",
+                        c=charge_id, u=message.from_user.id if message.from_user else None,
+                        p=sp.invoice_payload)
+        await message.answer(_("Payment received. If access does not appear, contact support."))
+        return
+
+    # Шаг B: применить. Блокируем строку, чтобы фоновая сверка не обработала параллельно.
+    try:
+        event = await session.scalar(
+            select(PaymentEvent)
+            .where(PaymentEvent.provider == PaymentProvider.TELEGRAM_STARS,
+                   PaymentEvent.external_id == charge_id)
+            .with_for_update()
+        )
+        if event is None or event.processed_at is not None:
+            return
+        await process_event(session, event)
+        await session.commit()
+    except Exception:  # noqa: PIE786 - событие сохранено, доберёт сверка
+        await session.rollback()
+        logger.exception("Payment stored, not applied yet: charge={c}", c=charge_id)
+        await message.answer(_("Payment received. Activation may take a few minutes."))
+        return
+
+    await message.answer(_("✅ Subscription activated. Thank you!"))
 
 
-# @billing_router.message(F.successful_payment)
-# async def on_paid(message: Message, session: AsyncSession, user: LazyUser):
-#     sp = message.successful_payment
-#
-#     await store_event(session_maker, PaymentProvider.TELEGRAM_STARS,
-#                       sp.telegram_payment_charge_id, sp.model_dump(mode="json"))
-#     try:
-#         event = await session.scalar(select(PaymentEvent).where(
-#             PaymentEvent.external_id == sp.telegram_payment_charge_id))
-#         await process_event(session, event)
-#         await session.commit()
-#         await message.answer(_("✅ Subscription activated. Thank you!"))
-#     except Exception:  # noqa: PIE786 - событие уже сохранено, доберёт сверка
-#         await session.rollback()
-#         logger.exception("Payment saved but not applied: {c}", c=sp.telegram_payment_charge_id)
-#         await message.answer(_("Payment received, activation takes a few minutes."))
+@billing_router.message(Command("paysupport"))
+async def pay_support(message: Message) -> None:
+
+    await message.answer(_("Payment issues: write to @your_support. Please include the date of payment."))
+
+
+@billing_router.callback_query(F.data.startswith("refund_ok:"))
+async def approve_refund(callback: CallbackQuery, session: AsyncSession, admin_id: int):
+    if callback.from_user.id != admin_id:
+        await callback.answer()
+        return
+    payment = await session.get(Payment, int(callback.data.split(":")[1]))
+    if not await apply_refund(session, payment.provider, payment.external_payment_id):
+        await callback.answer("Already refunded", show_alert=True)
+        return
+    # сначала БД (без коммита), потом Telegram: при сбое Telegram откатываем
+    tg_id = await session.scalar(select(UserBot.tg_id).where(UserBot.id == payment.user_id))
+    try:
+        await callback.bot.refund_star_payment(user_id=tg_id, telegram_payment_charge_id=payment.external_payment_id)
+    except TelegramAPIError:
+        await session.rollback()
+        await callback.answer("Telegram refund failed", show_alert=True)
+        return
+    await session.commit()
+    await callback.message.edit_text("✅ Refunded")
