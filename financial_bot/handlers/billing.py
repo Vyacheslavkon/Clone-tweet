@@ -67,7 +67,7 @@ async def send_invoice(callback: CallbackQuery, session: AsyncSession, user: Laz
         title=plan.name,
         description=_("Subscription for {days} days").format(days=plan.duration_days),
         payload=make_payload(plan.code.value, db_user.id),
-        provider_token="",                       # для Stars всегда пусто
+        provider_token="",
         currency=STARS,
         prices=[LabeledPrice(label=plan.name, amount=int(plan.price_amount))],
     )
@@ -110,8 +110,6 @@ async def on_paid(
         return
     charge_id = sp.telegram_payment_charge_id
 
-    # Шаг A: сохранить сырое событие в СВОЕЙ транзакции. Что бы дальше ни
-    # случилось, платёж уже зафиксирован у нас.
     try:
         await store_event(
             session_maker, PaymentProvider.TELEGRAM_STARS, charge_id, sp.model_dump(mode="json"))
@@ -122,7 +120,6 @@ async def on_paid(
         await message.answer(_("Payment received. If access does not appear, contact support."))
         return
 
-    # Шаг B: применить. Блокируем строку, чтобы фоновая сверка не обработала параллельно.
     try:
         event = await session.scalar(
             select(PaymentEvent)

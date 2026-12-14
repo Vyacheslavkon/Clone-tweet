@@ -34,7 +34,7 @@ from services.billing.utils import (utcnow, AccessDecision, DenyReason,
 async def get_active_subscription(
     session: AsyncSession, user_id: int, now: datetime | None = None
 ) -> Subscription | None:
-    """Доступ определяется по expires_at, а не только по статусу."""
+
     now = now or utcnow()
     stmt = (
         select(Subscription)
@@ -245,7 +245,7 @@ async def apply_payment(
             status=PaymentStatus.SUCCEEDED, raw_payload=raw,
         )
         .on_conflict_do_update(
-            constraint="uq_payments_provider_ext_id",
+            constraint="uq_payments_provider_external_id",
             set_={"status": PaymentStatus.SUCCEEDED, "raw_payload": raw},
             where=(Payment.status == PaymentStatus.PENDING),
         )

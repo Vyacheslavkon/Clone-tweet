@@ -9,8 +9,9 @@ from tests.test_bot.conftest import pre_checkout_answer
 
 async def test_pre_checkout_ok(test_dp, mock_bot, create_payment_updates, test_user, pro_plan):
     pre, _paid = create_payment_updates
-    await test_dp.feed_update(mock_bot, pre(f"plan:pro:user:{test_user.id}", test_user.tg_id, 1))
+    await test_dp.feed_update(mock_bot,  pre(f"plan:pro:user:{test_user.id}", test_user.tg_id, 1))
     assert pre_checkout_answer(mock_bot).ok is True
+
 
 
 @pytest.mark.parametrize("amount,currency,who", [(99, "XTR", "owner"), (100, "USD", "owner"), (100, "XTR", "other")])
@@ -27,7 +28,7 @@ async def test_pre_checkout_garbage_payload_rejected(test_dp, mock_bot, create_p
     assert pre_checkout_answer(mock_bot).ok is False
 
 
-async def test_successful_payment_activates_subscription(test_dp, mock_bot, create_payment_updates, test_session, test_user, pro_plan):
+async def test_successful_payment_activates_subscription(test_dp, mock_bot, create_payment_updates, test_session, shared_session_maker, test_user, pro_plan):
     _pre, paid = create_payment_updates
     await test_dp.feed_update(mock_bot, paid(f"plan:pro:user:{test_user.id}", test_user.tg_id, 1, "charge-1"))
 

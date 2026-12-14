@@ -79,7 +79,7 @@ def build_runtime() -> Runtime:
 
     dp["admin_id"] = int(ADMIN_ID)
     dp["cache_service"] = FinancialCacheService(redis_client=redis_cache)
-    dp["session_maker"] = bot_session_maker # test
+    dp["session_maker"] = bot_session_maker
 
     dp.message.outer_middleware(SessionMiddleware(bot_session_maker))
     dp.callback_query.outer_middleware(SessionMiddleware(bot_session_maker))

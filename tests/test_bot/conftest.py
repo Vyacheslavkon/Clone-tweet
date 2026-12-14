@@ -1,4 +1,5 @@
 import sys
+from contextlib import asynccontextmanager
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -49,6 +50,15 @@ base_dir = current_file_path.parent.parent.parent
 locales_path = base_dir / "financial_bot" / "locales"
 
 REQ = httpx.Request("POST", "https://example.test/v1")
+
+
+@pytest.fixture
+def shared_session_maker(test_session):
+    @asynccontextmanager
+    async def _maker():
+        yield test_session
+    return _maker
+
 
 
 @pytest.fixture(autouse=True, scope="session")
@@ -200,13 +210,14 @@ def dp_with_routers(test_i18n):  # requires test_i18n тоже scope="session"
 
 
 @pytest.fixture
-async def test_dp(dp_with_routers, test_session, test_redis, cache_service):
+async def test_dp(dp_with_routers, test_session, test_redis, cache_service, shared_session_maker):
     dp = dp_with_routers
-    dp.fsm.storage = RedisStorage(redis=test_redis)  # ← подтверждено рабочим
+    dp.fsm.storage = RedisStorage(redis=test_redis)
 
     dp["cache_service"] = cache_service
     dp["session_pool"] = test_session
     dp["admin_id"] = 12345678
+    dp["session_maker"] = shared_session_maker
 
     yield dp
 
@@ -649,3 +660,11 @@ async def pro_plan(test_session):
     plan.features = {"voice_limit": 20, "weekly_reports_limit": 5, "monthly_reports_limit": 2, "charts": True}
     await test_session.flush()
     return plan
+
+
+#/home/slava/PycharmProjects/python_advanced_diploma/services/scheduled_reports.py
+
+@pytest.fixture
+def patch_isolated_session(monkeypatch, real_factory):
+    # real_factory() возвращает AsyncSession, у неё есть __aenter__/__aexit__
+    monkeypatch.setattr("services.scheduled_reports.get_isolated_session", lambda: real_factory())
