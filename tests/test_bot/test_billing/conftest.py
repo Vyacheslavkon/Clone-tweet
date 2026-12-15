@@ -1,11 +1,10 @@
-import asyncio
 import os
 import uuid
 import pytest
 from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from core.models.billing import Plan, PlanCode, Subscription, SubscriptionStatus
+from core.models.billing import Plan, PlanCode, Subscription, SubscriptionStatus, Payment
 from core.models.user import UserBot
 from datetime import timedelta, datetime, timezone
 from services.billing.utils import utcnow
@@ -75,6 +74,8 @@ async def committed_user(real_factory, committed_plan):
         user_id = user.id
     yield user_id
     async with real_factory() as s:
+        await s.execute(delete(Payment).where(Payment.user_id == user_id))
+        await s.execute(delete(Subscription).where(Subscription.user_id == user_id))
         await s.execute(delete(UserBot).where(UserBot.id == user_id))   # каскадом чистит подписки и счётчики
         await s.commit()
 

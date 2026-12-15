@@ -14,9 +14,9 @@ async def test_reconcile_applies_stored_unprocessed_event( patch_isolated_sessio
     await committed_plan(PlanCode.PRO, {"voice_limit": 5}, days=30)
     payload = {"invoice_payload": f"plan:pro:user:{committed_user}", "total_amount": 100, "currency": "XTR"}
     await store_event(real_factory, PaymentProvider.TELEGRAM_STARS, "ev-1", payload)
-    await store_event(real_factory, PaymentProvider.TELEGRAM_STARS, "ev-1", payload)   # дубль игнорируется
+    await store_event(real_factory, PaymentProvider.TELEGRAM_STARS, "ev-1", payload)
 
-    async with real_factory() as s:        # событие «старое», иначе сверка его пока не берёт
+    async with real_factory() as s:
         await s.execute(update(PaymentEvent).values(received_at=utcnow() - timedelta(minutes=5)))
         await s.commit()
     assert await reconcile_events() == 1
@@ -25,6 +25,6 @@ async def test_reconcile_applies_stored_unprocessed_event( patch_isolated_sessio
         assert await get_active_subscription(s, committed_user) is not None
 
 
-async def test_claim_once_allows_single_refund(redis_client):
-    assert await claim_once(redis_client, "refund:t1") is True
-    assert await claim_once(redis_client, "refund:t1") is False
+async def test_claim_once_allows_single_refund(test_redis):
+    assert await claim_once(test_redis, "refund:t1") is True
+    assert await claim_once(test_redis, "refund:t1") is False

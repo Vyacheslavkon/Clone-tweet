@@ -1,14 +1,11 @@
 from __future__ import annotations
-
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from decimal import Decimal
-from enum import Enum
-from typing import Any, cast # import for mypy
+from typing import Any, cast
 
 from loguru import logger
 from redis import RedisError
-from sqlalchemy.engine import CursorResult  # import for mypy
+from sqlalchemy.engine import CursorResult
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -65,15 +62,6 @@ async def expire_overdue(session: AsyncSession, user_id: int, now: datetime | No
     ))
     return res.rowcount or 0
 
-
-# async def has_feature(session: AsyncSession, user_id: int, feature: str) -> AccessDecision:
-#     """Флаговые функции без квоты, например 'charts'."""
-#     sub = await get_active_subscription(session, user_id)
-#     if sub is None:
-#         return AccessDecision(False, DenyReason.NO_SUBSCRIPTION)
-#     if sub.plan.features.get(feature) is True:
-#         return AccessDecision(True)
-#     return AccessDecision(False, DenyReason.FEATURE_NOT_IN_PLAN)
 
 
 async def has_access(
@@ -228,15 +216,7 @@ async def apply_payment(
     currency: str,
     raw: dict,
 ) -> bool:
-    """Идемпотентно фиксирует успешный платёж и продлевает подписку.
 
-    True  — платёж обработан сейчас.
-    False — уже обрабатывался (повторный вебхук): ничего не делаем.
-    Коммитит вызывающий код.
-    """
-    # Строка создаётся сразу как succeeded. Если платёж был заведён заранее как
-    # pending (Stripe/YooKassa), он переводится в succeeded. Уже succeeded,
-    # refunded или failed не трогаем, и RETURNING вернёт пусто.
     stmt = (
         pg_insert(Payment)
         .values(
@@ -264,7 +244,7 @@ async def apply_payment(
 
 async def _grant_period(session: AsyncSession, user_id: int, plan: Plan) -> Subscription:
     now = utcnow()
-    # блокировка пользователя: два платежа подряд не создадут две активные подписки
+
     await session.execute(select(UserBot.id).where(UserBot.id == user_id).with_for_update())
     await expire_overdue(session, user_id, now)
 
@@ -272,12 +252,12 @@ async def _grant_period(session: AsyncSession, user_id: int, plan: Plan) -> Subs
     duration = timedelta(days=plan.duration_days)
 
     if current is not None and current.plan_id == plan.id:
-        # продление: добавляем период к концу текущего, оплаченные дни не пропадают
+
         current.expires_at = current.expires_at + duration
         return current
 
     if current is not None:
-        # другой тариф (например, был trial): закрываем его и начинаем платный сразу
+
         current.status = SubscriptionStatus.CANCELED
         current.canceled_at = now
         await session.flush()

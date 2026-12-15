@@ -31,8 +31,11 @@ async def test_paid_plan_replaces_active_trial(test_session, test_user, pro_plan
     trial = await make_sub(test_user.id, code=PlanCode.TRIAL, features={"voice_limit": 3})
     await _pay(test_session, test_user.id, pro_plan, "c1")
     await test_session.refresh(trial)
+    #assert (await get_active_subscription(test_session, test_user.id)).plan.code == PlanCode.PRO
+    sub = await get_active_subscription(test_session, test_user.id)
+    assert sub is not None
     assert trial.status == SubscriptionStatus.CANCELED
-    assert (await get_active_subscription(test_session, test_user.id)).plan.code == PlanCode.PRO
+    assert sub.plan.code == PlanCode.PRO
 
 
 async def test_refund_closes_subscription(test_session, test_user, pro_plan):
@@ -46,10 +49,10 @@ async def test_parallel_same_payment_applies_once(real_factory, committed_user, 
     plan_id = await committed_plan(PlanCode.PRO, {"voice_limit": 5}, days=30)
 
     async def pay():
-        async with real_factory() as s:
-            plan = await s.get(Plan, plan_id)
-            ok = await _pay(s, committed_user, plan, "race-1")
-            await s.commit()
+        async with real_factory() as session:
+            plan = await session.get(Plan, plan_id)
+            ok = await _pay(session, committed_user, plan, "race-1")
+            await session.commit()
             return ok
 
     results = await asyncio.gather(*[pay() for _ in range(6)])
