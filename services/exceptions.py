@@ -3,8 +3,11 @@ import openai
 
 from core.config import FAILOVER_STATUS_CODES
 
+class UserFault(Exception):
+    """Outcome or reason for user request: quota is not being returned."""
 
-class TruncatedResponseError(Exception):
+
+class TruncatedResponseError(UserFault):
     """Raised when the response from OpenAI was truncated due to the
     `max_completion_tokens` limit (`finish_reason == 'length'`), rather than
     due to JSON structure validation errors."""

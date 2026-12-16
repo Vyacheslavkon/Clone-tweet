@@ -37,6 +37,7 @@ class AccessDecision:
     used: int | None = None
 
 
+
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -84,3 +85,5 @@ def parse_payload(payload: str) -> tuple[str, int]:
     if len(parts) != 4 or parts[0] != "plan" or parts[2] != "user":
         raise ValueError("bad payload")
     return parts[1], int(parts[3])
+
+

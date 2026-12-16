@@ -119,7 +119,7 @@ async def handle_voice_receipt(
 
         #quota check
         decision = await consume_quota(session, user.id, "voice")
-        await session.commit()  # сразу, чтобы снять блокировку
+        await session.commit()
 
         if not decision.allowed:
             text = reason_text(decision, _)
@@ -133,6 +133,7 @@ async def handle_voice_receipt(
             voice_file_path=local_file_path,
             currency=user.currency,
             status_message_id=waiting_msg.message_id,
+            metric="voice" # test
         )
 
         await message.answer(
@@ -168,7 +169,6 @@ async def delete_batch_handler(
     cache_service: FinancialCacheService,
     user: LazyUser
 ):
-    #user = await get_user_by_id(session, callback.from_user.id)
     user = await user.get()
 
     if not user:

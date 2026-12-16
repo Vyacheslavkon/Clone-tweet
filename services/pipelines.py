@@ -24,6 +24,7 @@ from financial_bot.repositories import (
 )
 from services.analysis_cache import get_worker_cache_service
 from services.billing.repositories import refund_unused_quota
+from services.billing.run_state import RunState, refund_run
 from services.client import ai_service
 from services.exceptions import TruncatedResponseError
 from services.schemas import (
@@ -46,10 +47,12 @@ async def process_analysis_financial(
     days: int,
     metric: str,
     user_id: int,
-    task_id: str | int
+    task_id: str | int,
+    state: RunState | None = None # test
 ) -> None:
     bot = get_shared_bot()
     session = get_isolated_session()
+    state = state or RunState() # test
 
     try:
         user = await get_user_by_id(session, tg_id)
@@ -71,7 +74,8 @@ async def process_analysis_financial(
         await bot.send_message(
             chat_id=chat_id, text=msg_text, parse_mode=ParseMode.HTML
         )
-        await refund_unused_quota(user_id, metric, task_id)
+        #await refund_unused_quota(user_id, metric, task_id)
+        await refund_run(state) # test
         return
 
     min_items_required = 5 if days == 7 else 12
@@ -89,7 +93,8 @@ async def process_analysis_financial(
         await bot.send_message(
             chat_id=chat_id, text=msg_text, parse_mode=ParseMode.HTML
         )
-        await refund_unused_quota(user_id, metric, task_id)
+        #await refund_unused_quota(user_id, metric, task_id)
+        await refund_run(state)  # test
         return
 
     actual_days = data["days_period"]
@@ -129,12 +134,15 @@ async def process_analysis_financial(
                 actual_days=actual_days,
                 locale=locale,
             )
+            state.ai_called = True
+
         except TruncatedResponseError:
             logger.warning("Analysis truncated for user_id={uid}", uid=user.id)
             await bot.send_message(
                 chat_id=chat_id,
                 text=_("❌ Too much data to analyze at once. Please try again later."),
             )
+            state.delivered = True
             return
 
         try:
@@ -210,11 +218,13 @@ async def async_process_receipt(
     voice_file_path: str,
     currency: str,
     status_message_id: int | None = None,
+    state: RunState | None = None # test
 ) -> Dict[str, str]:
 
     _ = get_translator(locale)
     bot = get_shared_bot()
     session: AsyncSession | None = None
+    state = state or RunState()
 
     try:
 
@@ -229,6 +239,7 @@ async def async_process_receipt(
             response_schema=ReceiptListAnalysisSchema,
             locale=locale,
         )
+        state.ai_called = True # test
 
         if not analysis_result.is_shopping_related:
             joke_text = analysis_result.error_message or _(
@@ -247,7 +258,7 @@ async def async_process_receipt(
             await _reply(
                 bot, chat_id, status_message_id, _("❌ No transactions found to save.")
             )
-
+            state.delivered = True
             return {"status": "cancelled", "message": "Empty transactions list"}
 
         final_analysis_result = merge_transactions_by_category(analysis_result)
@@ -306,6 +317,7 @@ async def async_process_receipt(
                     "❌ Too many transactions in one message. Please split it into 2-3 shorter voice messages."
                 ),
             )
+            state.delivered = True # test
         except TelegramAPIError:
             pass
 
@@ -327,6 +339,7 @@ async def async_process_receipt(
                     "❌ Unfortunately, we couldn't recognize your receipt. Please try again."
                 ),
             )
+            state.delivered = True # test
         except TelegramAPIError:
             pass
 
