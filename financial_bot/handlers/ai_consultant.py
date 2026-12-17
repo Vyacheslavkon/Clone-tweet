@@ -21,6 +21,7 @@ from financial_bot.filters import (
     HasAccessFilter,
 )
 from financial_bot.keyboards.reply import get_main_menu, request_ai
+from financial_bot.keyboards.inline import offer_trial
 from financial_bot.middlewares import LazyUser
 from financial_bot.repositories import (
     delete_check,
@@ -33,8 +34,8 @@ from financial_bot.tasks.ai import (
     process_expense_task,
 )
 from services.analysis_cache import FinancialCacheService
-from services.billing.repositories import consume_quota
-from services.billing.utils import DenyReason
+from services.billing.repositories import consume_quota, get_trial_offer
+from services.billing.utils import DenyReason, AccessDecision
 from services.utils_pipelines import render_detailed_transactions
 from services.billing.utils import reason_text
 
@@ -46,6 +47,27 @@ ai_router = Router()
 
 TMP_AUDIO_DIR = "/tmp/financial_bot_stt"
 os.makedirs(TMP_AUDIO_DIR, exist_ok=True)
+
+
+async def answer_denied(message: Message, decision: AccessDecision,
+                        session: AsyncSession, user_id: int) -> None:
+    flag: bool = False
+
+    if decision.reason == DenyReason.NO_SUBSCRIPTION:
+        offer = await get_trial_offer(session, user_id)
+        if offer is not None:
+            text = _("Try AI features free for {days} days.").format(days=offer.duration_days)
+            flag = True
+        else:
+            text = reason_text(decision, _)
+
+    else:
+        text = reason_text(decision, _)
+        if decision.reason == DenyReason.QUOTA_EXCEEDED:
+            flag = False
+            offer_trial(flag)
+
+    await message.answer(text, reply_markup=offer_trial(flag))
 
 
 @ai_router.message(I18nTextFilter("AI"))
@@ -84,7 +106,6 @@ async def handle_voice_receipt(
     local_file_path = None
 
     user = await user.get()
-    #user = await get_user_by_id(session, message.from_user.id)
 
     if not user:
         await message.answer(_("User not found. Please enter /start."))

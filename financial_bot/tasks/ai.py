@@ -110,6 +110,7 @@ def process_expense_task(
 @celery_app.task(
     name="financial_bot.ai.process_analysis_expense_task", bind=True, max_retries=3
 )
+
 def process_analysis_expense_task(
     self, tg_id: int, chat_id: int, days: int, locale: str, metric: str, user_id: int
 ) -> Dict[str, str] | None:

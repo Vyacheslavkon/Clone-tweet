@@ -313,6 +313,11 @@ def mock_proc_receipt():
     ) as mock:
         yield mock
 
+@pytest.fixture
+def mock_refund_run():
+    with patch("financial_bot.tasks.ai.refund_run", new_callable=AsyncMock
+    ) as refund:
+        yield refund
 
 @pytest.fixture(autouse=True)
 def patch_pipeline_dependencies(mocker, test_session_for_pipeline, mock_bot):
@@ -662,9 +667,14 @@ async def pro_plan(test_session):
     return plan
 
 
-#/home/slava/PycharmProjects/python_advanced_diploma/services/scheduled_reports.py
-
 @pytest.fixture
 def patch_isolated_session(monkeypatch, real_factory):
     # real_factory() возвращает AsyncSession, у неё есть __aenter__/__aexit__
     monkeypatch.setattr("services.scheduled_reports.get_isolated_session", lambda: real_factory())
+
+
+@pytest.fixture
+def mock_notify_user_final_failure():
+ with patch("financial_bot.tasks.ai.notify_user_final_failure", new_callable=AsyncMock
+            ) as mock:
+     yield mock

@@ -3,6 +3,7 @@ from typing import Callable
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.i18n import gettext as _
 from aiogram.utils.keyboard import InlineKeyboardBuilder
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_bot.filters import DeleteTransactionCallback
 from financial_bot.general_utils import (
@@ -12,6 +13,8 @@ from financial_bot.general_utils import (
 )
 
 from core.models.billing import Plan
+from services.billing.utils import AccessDecision
+
 
 def cancel() -> InlineKeyboardBuilder:
     builder = InlineKeyboardBuilder()
@@ -244,6 +247,19 @@ def get_plans(plans: list[Plan])-> InlineKeyboardMarkup :
             text=f"{p.name} · {int(p.price_amount)} ⭐ · {p.duration_days} d",
             callback_data=f"buy:{p.code.value}",
         )
+    builder.adjust(1)
+
+    return builder.as_markup()
+
+
+def offer_trial(label: bool) -> InlineKeyboardMarkup:
+
+    builder = InlineKeyboardBuilder()
+    if label:
+        builder.button(text=_("🎁 Start free trial"), callback_data="trial:start")
+    else:
+        builder.button(text=_("⭐ Subscription"), callback_data="plans:show")
+
     builder.adjust(1)
 
     return builder.as_markup()

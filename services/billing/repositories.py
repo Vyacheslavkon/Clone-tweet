@@ -152,6 +152,22 @@ async def refund_quota(
     )
 
 
+async def had_trial(session: AsyncSession, user_id: int) -> bool:
+    return bool(await session.scalar(select(exists().where(
+        Subscription.user_id == user_id,
+        Subscription.plan_id == Plan.id,
+        Plan.code == PlanCode.TRIAL,
+    ))))
+
+
+async def get_trial_offer(session: AsyncSession, user_id: int) -> Plan | None:
+    """Вызывать только после отказа NO_SUBSCRIPTION."""
+    if await had_trial(session, user_id):
+        return None
+    return await session.scalar(
+        select(Plan).where(Plan.code == PlanCode.TRIAL, Plan.is_active.is_(True)))
+
+
 async def grant_trial(
     session: AsyncSession, user_id: int, now: datetime | None = None
 ) -> GrantResult:
@@ -173,16 +189,7 @@ async def grant_trial(
     if await get_active_subscription(session, user_id, now) is not None:
         return GrantResult.HAS_ACTIVE
 
-    had_trial = await session.scalar(
-        select(
-            exists().where(
-                Subscription.user_id == user_id,
-                Subscription.plan_id == Plan.id,
-                Plan.code == PlanCode.TRIAL,
-            )
-        )
-    )
-    if had_trial:
+    if await  had_trial(session, user_id):
         return GrantResult.ALREADY_USED
 
     plan = await session.scalar(
