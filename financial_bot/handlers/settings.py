@@ -282,7 +282,7 @@ async def handle_currency_selection(
         return
 
     user = await user.get()
-    #user = await get_user_by_id(session, callback.from_user.id)
+
     if not user:
         await callback.answer()
         return
@@ -309,3 +309,5 @@ async def handle_currency_selection(
         )
 
     await callback.answer()
+
+

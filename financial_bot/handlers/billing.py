@@ -3,7 +3,7 @@ from decimal import Decimal
 from aiogram import F, Router
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
-from aiogram.types import LabeledPrice, Message, PreCheckoutQuery, CallbackQuery
+from aiogram.types import LabeledPrice, Message, PreCheckoutQuery, CallbackQuery, InlineKeyboardMarkup
 from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -13,18 +13,19 @@ from core.models.billing import PaymentEvent, Payment
 from core.models.enums import PlanCode, PaymentProvider
 from financial_bot.filters import I18nTextFilter
 from financial_bot.handlers.utils import to_local_time
-from financial_bot.keyboards.inline import plans_keyboard, renew_keyboard, get_plans
+from financial_bot.keyboards.inline import plans_keyboard, renew_keyboard, get_plans, offer_trial
 from financial_bot.middlewares import LazyUser
 from aiogram.utils.i18n import gettext as _
 
 from services.billing.repositories import apply_payment, get_active_subscription, \
-    store_event, process_event, apply_refund  # store_event, process_event
-from services.billing.utils import parse_payload, make_payload
+    store_event, process_event, apply_refund, get_trial_offer, grant_trial, get_sale_plans # store_event, process_event
+from services.billing.utils import parse_payload, make_payload, GrantResult
 
 billing_router = Router()
 
 STARS = "XTR"
 PAID_PLANS = (PlanCode.PRO,)
+
 
 @billing_router.message(I18nTextFilter("Subscription"))
 async def show_plans(message: Message, session: AsyncSession, user: LazyUser) -> None:
@@ -32,23 +33,27 @@ async def show_plans(message: Message, session: AsyncSession, user: LazyUser) ->
     if db_user is None:
         return
 
-    plans = (await session.execute(
-        select(Plan).where(Plan.code.in_(PAID_PLANS), Plan.is_active.is_(True), Plan.currency == STARS)
-    )).scalars().all()
+    plans = await get_sale_plans(session)
 
     sub = await get_active_subscription(session, db_user.id)
-    header = (
-        _("Active until {d:%d.%m.%Y}. Buying extends it.").format(
-            d=to_local_time(sub.expires_at, db_user.timezone))
-        if sub else _("You have no active subscription.")
-    )
+    if sub:
+        header = (_("Active until {d:%d.%m.%Y}. Buying extends it.").format(
+            d=to_local_time(sub.expires_at, db_user.timezone)))
+    else:
+        header = _("You have no active subscription.")
+        offer = await get_trial_offer(session, db_user.id)
+        if offer is not None:
+            text = _("Try AI features free for {days} days.").format(days=offer.duration_days)
+            await message.answer(text, reply_markup=offer_trial(True))
+
 
     await message.answer(header, reply_markup=get_plans(plans))
+
 
 # 1. Выставить счёт
 @billing_router.callback_query(F.data.startswith("buy:"))
 async def send_invoice(callback: CallbackQuery, session: AsyncSession, user: LazyUser) -> None:
-    await callback.answer()                      # снимаем «часики» сразу
+    await callback.answer()
     db_user = await user.get()
     if db_user is None or not callback.data or not isinstance(callback.message, Message):
         return
@@ -165,3 +170,32 @@ async def approve_refund(callback: CallbackQuery, session: AsyncSession, admin_i
         return
     await session.commit()
     await callback.message.edit_text("✅ Refunded")
+
+
+@billing_router.callback_query(F.data == "trial:start")
+async def start_trial(callback: CallbackQuery, session: AsyncSession, user: LazyUser) -> None:
+    await callback.answer()
+    db_user = await user.get()
+    if db_user is None or not isinstance(callback.message, Message):
+        return
+    result = await grant_trial(session, db_user.id)
+    await session.commit()
+    text = {
+        GrantResult.GRANTED: _("✅ Trial activated. Please repeat your request."),
+        GrantResult.ALREADY_USED: _("The trial period was already used."),
+        GrantResult.HAS_ACTIVE: _("You already have an active subscription."),
+        GrantResult.PLAN_MISSING: _("The trial is temporarily unavailable."),
+    }[result]
+    await callback.message.edit_text(text) # заодно убирает кнопку: двойной клик невозможен
+
+
+@billing_router.callback_query(F.data == "plans:show")
+async def not_trial(callback: CallbackQuery, session: AsyncSession) -> None:
+
+    await callback.answer()
+    if not isinstance(callback.message, Message):
+        return
+
+    plans = await get_sale_plans(session)
+
+    await  callback.message.answer("Choose a plan:", reply_markup=get_plans(plans))

@@ -34,6 +34,12 @@ class PaymentStatus(str, Enum):
     REFUNDED = "refunded"
 
 
+class RefundStatus(str, Enum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+
+
 def _enum(e: type[Enum], name: str):
 
     return SAEnum(e, name=name, native_enum=False, length=32,

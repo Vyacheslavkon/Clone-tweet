@@ -65,7 +65,7 @@ async def answer_denied(message: Message, decision: AccessDecision,
         text = reason_text(decision, _)
         if decision.reason == DenyReason.QUOTA_EXCEEDED:
             flag = False
-            offer_trial(flag)
+
 
     await message.answer(text, reply_markup=offer_trial(flag))
 
@@ -138,12 +138,13 @@ async def handle_voice_receipt(
 
         await state.clear()
 
-        #quota check
+
         decision = await consume_quota(session, user.id, "voice")
         await session.commit()
 
         if not decision.allowed:
             text = reason_text(decision, _)
+            await answer_denied(message, decision, session, user.id)
             await message.answer(text, reply_markup=get_main_menu(),)
             return
 
@@ -281,6 +282,7 @@ async def handle_analytics_request(message: Message, state: FSMContext, user: La
     decision = await consume_quota(session, user.id, metric)
     await session.commit()  # сразу, чтобы снять блокировку
     if not decision.allowed:
+       await answer_denied(message, decision, session, user.id)
        text = reason_text(decision, _)
        await message.answer(text, reply_markup=get_main_menu(),)
        return

@@ -363,3 +363,8 @@ async def refund_eligibility(session, payment: Payment) -> tuple[bool, str]:
     if total and used / total > REFUND_MAX_USED_RATIO:
         return False, "too_much_used"
     return True, "ok"
+
+async def get_sale_plans(session: AsyncSession) -> list[Plan]:
+    return list((await session.execute(
+        select(Plan).where(Plan.code.in_(PlanCode.PRO), Plan.is_active.is_(True), Plan.currency == "XTR")
+    )).scalars().all())

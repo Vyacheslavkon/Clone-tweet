@@ -50,7 +50,10 @@ class UserBot(Base):
         ),
         nullable=True,
     )
-
+    is_blocked: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False)
+    blocked_reason: Mapped[str | None] = mapped_column(String(255))
+    blocked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     transactions = relationship(
         "Transactions", back_populates="user", cascade="all, delete-orphan"

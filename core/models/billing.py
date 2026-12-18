@@ -18,7 +18,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 
 from core.db_base import Base
-from core.models.enums import PlanCode, SubscriptionStatus, PaymentProvider, PaymentStatus, UsageMetric
+from core.models.enums import PlanCode, SubscriptionStatus, PaymentProvider, PaymentStatus, UsageMetric, RefundStatus
 from core.models.user import UserBot
 from core.models.enums import _enum
 
@@ -168,3 +168,26 @@ class PaymentEvent(Base):
     last_error: Mapped[str | None] = mapped_column(Text)
     alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (UniqueConstraint("provider", "external_id", name="uq_payment_events_ext"),)
+
+
+class RefundRequest(Base):
+    __tablename__ = "refund_requests"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    payment_id: Mapped[int] = mapped_column(ForeignKey("payments.id", ondelete="RESTRICT"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users_bot.id", ondelete="RESTRICT"), index=True)
+    status: Mapped[RefundStatus] = mapped_column(
+        _enum(RefundStatus, "refund_status"), default=RefundStatus.PENDING, index=True)
+    eligibility_ok: Mapped[bool] = mapped_column(Boolean)           # результат refund_eligibility на момент заявки
+    eligibility_reason: Mapped[str] = mapped_column(String(32))
+    user_comment: Mapped[str | None] = mapped_column(String(500))
+    decided_by_tg_id: Mapped[int | None] = mapped_column(BigInteger)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        # не больше одной открытой заявки на платёж
+        Index("uq_refund_pending_per_payment", "payment_id", unique=True,
+              postgresql_where=text("status = 'pending'")),
+    )
