@@ -62,7 +62,7 @@ def period_key(now: datetime) -> str:
 #         return raw
 #     return None
 
-def _parse_limit(features: dict, metric: str) -> int | None:
+def parse_limit(features: dict, metric: str) -> int | None:
     raw = features.get(QUOTA_METRICS[metric])
     if not isinstance(raw, int) or isinstance(raw, bool) or raw == 0:
         return None

@@ -154,8 +154,6 @@ class UsageCounter(Base):
     )
 
 
-# move models is UserBot, Transactions.
-
 class PaymentEvent(Base):
     __tablename__ = "payment_events"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

@@ -48,3 +48,8 @@ class HasAccessFilter(Filter):
             return False
         decision = await has_access(session, db_user.id, self.metric)
         return {"access_decision": decision} if decision.allowed else False
+
+
+class IsAdmin(Filter):
+    async def __call__(self, event: Message | CallbackQuery, admin_id: int) -> bool:
+        return event.from_user is not None and event.from_user.id == admin_id

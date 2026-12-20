@@ -1,6 +1,6 @@
 import sys
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict
@@ -17,7 +17,7 @@ from aiogram.utils.i18n import I18n, I18nMiddleware
 from loguru import logger
 from sqlalchemy import select
 
-from core.models.enums import PlanCode
+from core.models.enums import PlanCode, SubscriptionStatus
 from financial_bot.handlers.adding_data import router_data
 from financial_bot.handlers.ai_consultant import ai_router
 from financial_bot.handlers.common import router
@@ -43,7 +43,7 @@ from services.schemas import (
     ReceiptListAnalysisSchema,
     WeeklyAnalysisResponse,
 )
-from core.models.billing import Plan
+from core.models.billing import Plan, Subscription
 
 current_file_path = Path(__file__).resolve()
 base_dir = current_file_path.parent.parent.parent
@@ -678,3 +678,41 @@ def mock_notify_user_final_failure():
  with patch("financial_bot.tasks.ai.notify_user_final_failure", new_callable=AsyncMock
             ) as mock:
      yield mock
+
+
+@pytest.fixture
+async def make_sub(test_session):
+    default_features = {
+        "voice_limit": 100, "weekly_reports_limit": 5,
+        "monthly_reports_limit": 2, "charts": True,
+    }
+
+    async def _create(
+        user_id: int,
+        *,
+        code: PlanCode = PlanCode.PRO,
+        features: dict | None = None,
+        expires_in: timedelta = timedelta(days=40),
+        status: SubscriptionStatus = SubscriptionStatus.ACTIVE,
+    ) -> Subscription:
+        feats = default_features if features is None else features
+
+        plan = await test_session.scalar(select(Plan).where(Plan.code == code))
+        if plan is None:
+            plan = Plan(code=code, name=f"test {code.value}", duration_days=40,
+                        currency="XTR", features=feats)
+            test_session.add(plan)
+        else:
+            plan.features = feats          # новый dict, откатится вместе с тестом
+        await test_session.flush()
+
+        now = datetime.now(timezone.utc)
+        sub = Subscription(
+            user_id=user_id, plan_id=plan.id, status=status,
+            starts_at=now - timedelta(days=1), expires_at=now + expires_in,
+        )
+        test_session.add(sub)
+        await test_session.flush()
+        return sub
+
+    return _create

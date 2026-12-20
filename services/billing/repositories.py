@@ -23,7 +23,7 @@ from services.billing.idempotency import claim_once, release_claim
 from services.billing.utils import parse_payload, REFUND_WINDOW_DAYS, REFUND_MAX_USED_RATIO
 
 from services.billing.utils import (utcnow, AccessDecision, DenyReason,
-                                    _parse_limit, UNLIMITED, period_key, GrantResult)
+                                    parse_limit, UNLIMITED, period_key, GrantResult)
 
 
 
@@ -73,7 +73,7 @@ async def has_access(
     if sub is None:
         return AccessDecision(False, DenyReason.NO_SUBSCRIPTION)
 
-    limit = _parse_limit(sub.plan.features, metric)
+    limit = parse_limit(sub.plan.features, metric)
     if limit is None:
         return AccessDecision(False, DenyReason.FEATURE_NOT_IN_PLAN)
     if limit == UNLIMITED:
@@ -125,7 +125,7 @@ async def consume_quota(
     if sub is None:
         return AccessDecision(False, DenyReason.NO_SUBSCRIPTION)
 
-    limit = _parse_limit(sub.plan.features, metric)
+    limit = parse_limit(sub.plan.features, metric)
     if limit is None:
         return AccessDecision(False, DenyReason.FEATURE_NOT_IN_PLAN)
 

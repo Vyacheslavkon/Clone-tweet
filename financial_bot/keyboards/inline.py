@@ -5,6 +5,7 @@ from aiogram.utils.i18n import gettext as _
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.models import UserBot
 from financial_bot.filters import DeleteTransactionCallback
 from financial_bot.general_utils import (
     POPULAR_TIMEZONES,
@@ -261,5 +262,36 @@ def offer_trial(label: bool) -> InlineKeyboardMarkup:
         builder.button(text=_("⭐ Subscription"), callback_data="plans:show")
 
     builder.adjust(1)
+
+    return builder.as_markup()
+
+
+def card_kb(user: UserBot) -> InlineKeyboardMarkup:
+
+    builder = InlineKeyboardBuilder()
+    if user.is_blocked:
+        builder.button(text="✅ Unblock", callback_data=f"adm:unblock:{user.id}")
+    else:
+        builder.button(text="🚫 Block", callback_data=f"adm:block:{user.id}")
+    builder.button(text="🔄 Refresh", callback_data=f"adm:card:{user.id}")
+    builder.adjust(2)
+    return builder.as_markup()
+
+
+def return_user_for_admin(users: list[UserBot]) -> InlineKeyboardMarkup:
+
+    builder = InlineKeyboardBuilder()
+    for u in users:
+        builder.button(text=f"#{u.id} tg={u.tg_id}", callback_data=f"adm:card:{u.id}")
+    builder.adjust(1)
+
+    return builder.as_markup()
+
+
+def block_user(uid: int) -> InlineKeyboardMarkup:
+
+    builder = InlineKeyboardBuilder()
+    builder.button(text="Yes, block", callback_data=f"adm:blockok:{uid}")
+    builder.button(text="Cancel", callback_data=f"adm:card:{uid}")
 
     return builder.as_markup()
