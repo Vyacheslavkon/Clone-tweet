@@ -144,8 +144,14 @@ class BlockedUserMiddleware(BaseMiddleware):
     async def __call__(self, handler, event, data):
         lazy = data.get("user")
         db_user = await lazy.get() if lazy else None
-        if db_user is not None and db_user.is_blocked and \
-                getattr(event, "from_user", None) and event.from_user.id != data.get("admin_id"):
+        from_user = getattr(event, "from_user", None)
+        if (
+                db_user is not None
+                and db_user.is_blocked
+                and from_user is not None
+                and from_user.id != data.get("admin_id")
+        ):
+
             logger.info("Dropped update from blocked user #{id}", id=db_user.id)
             return None                    # молча: апдейт считается обработанным
         return await handler(event, data)

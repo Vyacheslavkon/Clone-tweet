@@ -121,3 +121,8 @@ comparison_dict = {
     "0": "The amount must be greater than zero.",
     "-100": "The amount must be greater than zero.",
 }
+
+
+def sent_texts(mock_bot) -> list[str]:
+    return [c.args[0].text or "" for c in mock_bot.call_args_list
+            if c.args and c.args[0].__class__.__name__ in ("SendMessage", "EditMessageText")]

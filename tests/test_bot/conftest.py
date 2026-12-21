@@ -26,7 +26,8 @@ from financial_bot.handlers.reports import report_rout
 from financial_bot.handlers.settings import settings_router
 from financial_bot.handlers.transactions import router_tr
 from financial_bot.handlers.billing import billing_router
-from financial_bot.middlewares import SessionMiddleware, UserMiddleware
+from financial_bot.handlers.admin import admin_router
+from financial_bot.middlewares import SessionMiddleware, UserMiddleware, BlockedUserMiddleware
 from financial_bot.repositories import (
     add_data_for_user,
     add_transaction,
@@ -184,8 +185,9 @@ def dp_with_routers(test_i18n):  # requires test_i18n тоже scope="session"
     # dp.update.outer_middleware(i18n_middleware)
     # dp.update.middleware(SessionMiddleware())
     for observer in (dp.message, dp.callback_query, dp.pre_checkout_query):
-        observer.outer_middleware(SessionMiddleware())  # session_pool берётся из data["session_pool"]
-        observer.outer_middleware(UserMiddleware())  # после сессии
+        observer.outer_middleware(SessionMiddleware())
+        observer.outer_middleware(UserMiddleware())
+        observer.outer_middleware(BlockedUserMiddleware())
         observer.outer_middleware(MyI18nMiddleware(i18n=test_i18n))
 
 
@@ -197,6 +199,7 @@ def dp_with_routers(test_i18n):  # requires test_i18n тоже scope="session"
         report_rout,
         history_rout,
         settings_router,
+        admin_router,
         ai_router,
     ]:
         if r is None:

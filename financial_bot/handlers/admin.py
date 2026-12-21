@@ -54,7 +54,7 @@ async def cb_card(callback: CallbackQuery, session: AsyncSession, admin_id: int)
         return
     try:
         await callback.message.edit_text(view[0], reply_markup=view[1])
-    except TelegramBadRequest:                       # "message is not modified" при Refresh
+    except TelegramBadRequest:
         pass
     await callback.answer()
 

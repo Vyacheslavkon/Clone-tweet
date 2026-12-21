@@ -366,5 +366,5 @@ async def refund_eligibility(session, payment: Payment) -> tuple[bool, str]:
 
 async def get_sale_plans(session: AsyncSession) -> list[Plan]:
     return list((await session.execute(
-        select(Plan).where(Plan.code.in_(PlanCode.PRO), Plan.is_active.is_(True), Plan.currency == "XTR")
+        select(Plan).where(Plan.code.in_((PlanCode.PRO, PlanCode.TRIAL)), Plan.is_active.is_(True), Plan.currency == "XTR")
     )).scalars().all())

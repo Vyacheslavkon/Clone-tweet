@@ -38,6 +38,7 @@ class RefundStatus(str, Enum):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
+    PROCESSING = "processing"
 
 
 def _enum(e: type[Enum], name: str):
