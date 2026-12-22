@@ -26,15 +26,17 @@ def setup_scheduler() -> AsyncIOScheduler:
         hour=11,
         minute=1,
     )
+
     scheduler.add_job(
-        reconcile_events_task.delay,
-        "interval",
+        reconcile_events_task.apply_async,
+         "interval",
         minutes=1,
+        kwargs={"expires": 55},
 
     )
 
     scheduler.add_job(
-        alert_stuck_events_task.delay,
+        alert_stuck_events_task.apply_async,
         "interval",
         minutes=5,
         kwargs={"expires": 240}

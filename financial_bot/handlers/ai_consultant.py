@@ -280,11 +280,11 @@ async def handle_analytics_request(message: Message, state: FSMContext, user: La
         metric = "monthly_report"
 
     decision = await consume_quota(session, user.id, metric)
-    await session.commit()  # сразу, чтобы снять блокировку
+    await session.commit()
     if not decision.allowed:
        await answer_denied(message, decision, session, user.id)
-       text = reason_text(decision, _)
-       await message.answer(text, reply_markup=get_main_menu(),)
+       await message.answer("return to main menu", reply_markup=get_main_menu(),)
+       await state.clear()
        return
 
 
@@ -315,9 +315,7 @@ async def handle_show_detailed_report(callback: CallbackQuery, session: AsyncSes
         return
 
     days = int(callback.data.split(":")[1])
-    #user_id = callback.from_user.id
 
-    #user = await get_user_by_id(session, user_id)
     user = await user.get()
 
     if not user or user.id is None:

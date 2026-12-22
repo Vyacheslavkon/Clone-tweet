@@ -37,12 +37,13 @@ def send_monthly_stats_task(self: Any) -> None:
         raise
 
 
+
 @celery_app.task(
     name="financial_bot.vehicle_reports.reconcile_events_task",
     bind=True,
     max_retries=2,
 )
-def reconcile_events_task() -> int :
+def reconcile_events_task(self: Any) -> int :
     try:
         run_in_worker_loop(reconcile_events())
         logger.info("Reconcile events completed successfully.")
@@ -56,7 +57,7 @@ def reconcile_events_task() -> int :
     bind=True,
     max_retries=2,
 )
-def alert_stuck_events_task() -> int :
+def alert_stuck_events_task(self: Any) -> int :
 
     try:
         run_in_worker_loop(alert_stuck_events())

@@ -64,27 +64,6 @@ async def lifespan(app: FastAPI):
         await rt.close()
 
 
-# @asynccontextmanager
-# async def lifespan(app: FastAPI):
-#     setup_logging()
-#     rt = build_runtime()
-#     app.state.rt = rt
-#
-#     await rt.bot.set_webhook(
-#         url=f"{WEBHOOK_BASE_URL}{WEBHOOK_PATH}",
-#         secret_token=WEBHOOK_SECRET,
-#         allowed_updates=["message", "callback_query"],
-#         drop_pending_updates=False,
-#     )
-#     logger.info("Webhook registered: {url}", url=f"{WEBHOOK_BASE_URL}{WEBHOOK_PATH}")
-#
-#     rt.scheduler.start()
-#     try:
-#         yield
-#     finally:
-#         rt.scheduler.shutdown(wait=False)
-#         await rt.close()
-
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
