@@ -13,7 +13,7 @@ from core.models.billing import PaymentEvent, Payment
 from core.models.enums import PlanCode, PaymentProvider
 from financial_bot.filters import I18nTextFilter
 from financial_bot.handlers.utils import to_local_time
-from financial_bot.keyboards.inline import plans_keyboard, renew_keyboard, get_plans, offer_trial
+from financial_bot.keyboards.inline import plans_keyboard, get_plans, offer_trial
 from financial_bot.middlewares import LazyUser
 from aiogram.utils.i18n import gettext as _
 

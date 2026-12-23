@@ -6,8 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from financial_bot.filters import IsAdmin
 from financial_bot.keyboards.inline import card_kb, return_user_for_admin, block_user
-from services.admin.repositories import get_user_card, log_admin_action, find_users, set_user_blocked
+from services.admin.repositories import get_user_card, find_users, set_user_blocked
 from services.admin.utils import format_card
+from services.billing.repositories import log_admin_action
 
 admin_router = Router(name="admin")
 admin_router.message.filter(IsAdmin(), F.chat.type == "private")

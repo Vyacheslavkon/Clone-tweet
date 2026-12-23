@@ -4,9 +4,9 @@ from sqlalchemy import select
 
 from core.models import AdminAudit
 from core.models.enums import PlanCode
-from services.admin.repositories import find_users, get_user_card, set_user_blocked, log_admin_action
+from services.admin.repositories import find_users, get_user_card, set_user_blocked
 from services.admin.utils import format_card
-from services.billing.repositories import consume_quota
+from services.billing.repositories import consume_quota, log_admin_action
 
 
 async def test_find_users_variants(test_session, test_user):

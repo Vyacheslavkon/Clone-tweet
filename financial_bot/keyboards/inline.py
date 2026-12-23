@@ -225,22 +225,6 @@ def plans_keyboard() -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-def renew_keyboard() -> InlineKeyboardMarkup:
-    builder = InlineKeyboardBuilder()
-
-    builder.add(InlineKeyboardButton(text=_("buy"), callback_data="buy"))
-
-    builder.add(InlineKeyboardButton(text=_("extend"), callback_data="extend"))
-
-    builder.add(InlineKeyboardButton(text=_("cancel subscription"), callback_data="stop_sub"))
-
-    builder.adjust(1)
-    cancel_builder = cancel()
-    builder.attach(cancel_builder)
-
-    return builder.as_markup()
-
-
 def get_plans(plans: list[Plan])-> InlineKeyboardMarkup :
     builder = InlineKeyboardBuilder()
     for p in plans:

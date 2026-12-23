@@ -1,13 +1,23 @@
 from dataclasses import dataclass
+from enum import Enum
 
 from core.models import UserBot, Subscription, Payment
 from html import escape
 
+from core.models.billing import RefundRequest
+from services.billing.utils import Eligibility
 
 INT32 = 2**31 - 1
 INT64 = 2**63 - 1
 
+MAX_EVENT_ATTEMPTS = 10
 UNLIMITED = -1
+
+class RetryResult(str, Enum):
+    APPLIED = "applied"
+    FAILED = "failed"
+    NOT_FOUND = "not_found"
+    ALREADY_PROCESSED = "already_processed"
 
 @dataclass(frozen=True)
 class QuotaLine:
@@ -24,6 +34,15 @@ class UserCard:
     payments: list[Payment]
     trial_used: bool
     pending_refunds: int
+
+
+
+@dataclass(frozen=True)
+class RefundView:
+    request: RefundRequest
+    payment: Payment
+    user: UserBot
+    eligibility: Eligibility
 
 
 def _limit_text(limit: int | None) -> str:

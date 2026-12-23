@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from enum import Enum
-from typing import Callable
+from typing import Callable, Awaitable
+
+from core.models.billing import RefundRequest
 
 QUOTA_METRICS: dict[str, str] = {
     "voice": "voice_limit",
@@ -13,6 +15,9 @@ QUOTA_METRICS: dict[str, str] = {
 
 UNLIMITED = -1
 
+RefundFn = Callable[[int, str], Awaitable[None]]     # (tg_id, external_payment_id)
+
+PROCESSING_TIMEOUT = timedelta(minutes=2)
 REFUND_WINDOW_DAYS = 3
 REFUND_MAX_USED_RATIO = 0.10
 
@@ -28,6 +33,27 @@ class GrantResult(str, Enum):
     HAS_ACTIVE = "has_active"            # есть действующая подписка
     PLAN_MISSING = "plan_missing"
 
+class DecisionResult(str, Enum):
+    DONE = "done"
+    NOT_FOUND = "not_found"
+    WRONG_STATE = "wrong_state"
+    BUSY = "busy"
+    GATEWAY_FAILED = "gateway_failed"
+
+
+class CreateResult(str, Enum):
+    CREATED = "created"
+    PAYMENT_NOT_FOUND = "payment_not_found"
+    ALREADY_REQUESTED = "already_requested"
+    NOT_ELIGIBLE = "not_eligible"
+
+
+@dataclass(frozen=True)
+class CreateOutcome:
+    result: CreateResult
+    request: RefundRequest | None = None
+    reason: str | None = None
+
 
 @dataclass(frozen=True)
 class AccessDecision:
@@ -36,7 +62,17 @@ class AccessDecision:
     limit: int | None = None             # None = без лимита или не применимо
     used: int | None = None
 
+@dataclass(frozen=True)
+class Eligibility:
+    ok: bool
+    reason: str      # ok | unsupported_provider | not_succeeded | no_subscription | window_expired | too_much_used
 
+
+class RefundGatewayError(Exception):
+    """Ошибка провайдера. already_refunded=True: деньги уже возвращены, это не сбой."""
+    def __init__(self, message: str, already_refunded: bool = False) -> None:
+        super().__init__(message)
+        self.already_refunded = already_refunded
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)

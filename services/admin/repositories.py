@@ -3,12 +3,13 @@ from datetime import datetime
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.models import UserBot, UsageCounter, Payment, AdminAudit
-from core.models.billing import RefundRequest
+from core.models import UserBot, UsageCounter, Payment
+from core.models.billing import RefundRequest, PaymentEvent
 from core.models.enums import RefundStatus
 
-from services.admin.utils import INT32, INT64, QuotaLine, UserCard
-from services.billing.repositories import get_active_subscription, had_trial
+from services.admin.utils import INT32, INT64, QuotaLine, UserCard, RefundView, RetryResult, MAX_EVENT_ATTEMPTS
+from services.billing.repositories import get_active_subscription, had_trial, refund_eligibility, log_admin_action, \
+    process_event
 from services.billing.utils import utcnow, period_key, parse_limit, QUOTA_METRICS
 
 
@@ -61,17 +62,6 @@ async def get_user_card(session: AsyncSession, user_id: int,
     return UserCard(user, sub, quotas, payments, await had_trial(session, user_id), pending)
 
 
-async def log_admin_action(session: AsyncSession, admin_tg_id: int, action: str,
-                           target: UserBot | None = None, **details) -> AdminAudit:
-    """Не коммитит: запись попадает в ту же транзакцию, что и само действие."""
-    entry = AdminAudit(admin_tg_id=admin_tg_id, action=action,
-                       target_user_id=target.id if target else None,
-                       target_tg_id=target.tg_id if target else None, details=details)
-    session.add(entry)
-    await session.flush()
-    return entry
-
-
 async def set_user_blocked(session: AsyncSession, admin_tg_id: int, user_id: int,
                            blocked: bool, reason: str | None = None) -> bool:
     """True, если состояние изменилось. Действие и запись в журнале атомарны. Коммитит вызывающий."""
@@ -86,3 +76,49 @@ async def set_user_blocked(session: AsyncSession, admin_tg_id: int, user_id: int
     return True
 
 
+async def get_refund_view(session: AsyncSession, request_id: int,
+                          now: datetime | None = None) -> RefundView | None:
+    req = await session.get(RefundRequest, request_id)
+    if req is None:
+        return None
+    payment = await session.get(Payment, req.payment_id)
+    user = await session.get(UserBot, req.user_id)
+    return RefundView(req, payment, user, await refund_eligibility(session, payment, now))
+
+
+async def list_open_refunds(session: AsyncSession, limit: int = 10) -> list[RefundRequest]:
+    return list((await session.scalars(
+        select(RefundRequest)
+        .where(RefundRequest.status.in_([RefundStatus.PENDING, RefundStatus.PROCESSING]))
+        .order_by(RefundRequest.created_at).limit(limit))).all())
+
+
+async def list_stuck_events(session: AsyncSession, limit: int = 10) -> list[PaymentEvent]:
+    return list((await session.scalars(
+        select(PaymentEvent).where(PaymentEvent.processed_at.is_(None),
+                                   PaymentEvent.attempts >= MAX_EVENT_ATTEMPTS)
+        .order_by(PaymentEvent.received_at).limit(limit))).all())
+
+
+async def retry_event(session: AsyncSession, admin_tg_id: int, event_id: int) -> RetryResult:
+    """Ручная повторная обработка (после исправления причины). Коммитит сама."""
+    ev = await session.scalar(
+        select(PaymentEvent).where(PaymentEvent.id == event_id).with_for_update())
+    if ev is None:
+        return RetryResult.NOT_FOUND
+    if ev.processed_at is not None:
+        await session.rollback()
+        return RetryResult.ALREADY_PROCESSED
+    try:
+        async with session.begin_nested():
+            await process_event(session, ev)
+    except Exception as exc:  # noqa: PIE786 - причина попадает в last_error и в журнал
+        ev.attempts += 1
+        ev.last_error = str(exc)[:500]
+        await log_admin_action(session, admin_tg_id, "event_retry_failed",
+                               external_id=ev.external_id, error=str(exc)[:200])
+        await session.commit()
+        return RetryResult.FAILED
+    await log_admin_action(session, admin_tg_id, "event_retry_ok", external_id=ev.external_id)
+    await session.commit()
+    return RetryResult.APPLIED
