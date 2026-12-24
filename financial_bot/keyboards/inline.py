@@ -6,6 +6,7 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models import UserBot
+from core.models.enums import RefundStatus
 from financial_bot.filters import DeleteTransactionCallback
 from financial_bot.general_utils import (
     POPULAR_TIMEZONES,
@@ -13,7 +14,7 @@ from financial_bot.general_utils import (
     SUPPORTED_LANGUAGES,
 )
 
-from core.models.billing import Plan
+from core.models.billing import Plan, Payment, RefundRequest, PaymentEvent
 from services.billing.utils import AccessDecision
 
 
@@ -225,13 +226,15 @@ def plans_keyboard() -> InlineKeyboardMarkup:
     return builder.as_markup()
 
 
-def get_plans(plans: list[Plan])-> InlineKeyboardMarkup :
+def get_plans(plans: list[Plan], refund: bool)-> InlineKeyboardMarkup :
     builder = InlineKeyboardBuilder()
     for p in plans:
         builder.button(
             text=f"{p.name} · {int(p.price_amount)} ⭐ · {p.duration_days} d",
             callback_data=f"buy:{p.code.value}",
         )
+    if refund:
+        builder.button(text=_("Request a refund"), callback_data="refund:ask")
     builder.adjust(1)
 
     return builder.as_markup()
@@ -279,3 +282,64 @@ def block_user(uid: int) -> InlineKeyboardMarkup:
     builder.button(text="Cancel", callback_data=f"adm:card:{uid}")
 
     return builder.as_markup()
+
+
+def confirmation_refund(payment_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text=_("Yes, request refund"), callback_data=f"refund:send:{payment_id}")
+    builder.button(text=_("Cancel"), callback_data="plans:show")
+    builder.adjust(1)
+
+    return builder.as_markup()
+
+
+def refund_completed(request_id: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="Open", callback_data=f"adm:rf:{request_id}")
+
+    return builder.as_markup()
+
+
+def admin_rf_kb(req: RefundRequest) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    if req.status in (RefundStatus.PENDING, RefundStatus.PROCESSING):
+        builder.button(text="✅ Approve", callback_data=f"adm:rfok:{req.id}")
+    if req.status == RefundStatus.PENDING:
+        builder.button(text="❌ Reject", callback_data=f"adm:rfno:{req.id}")
+    builder.button(text="⬅ List", callback_data="adm:rflist")
+    builder.adjust(2)
+
+    return builder.as_markup()
+
+
+def get_list_open_refund(items: list[RefundRequest] ) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    for r in items:
+        builder.button(text=f"#{r.id} {r.status.value} user#{r.user_id}", callback_data=f"adm:rf:{r.id}")
+    builder.adjust(1)
+
+    return builder.as_markup()
+
+
+def get_conf_ref_by_admin(rid: int) -> InlineKeyboardMarkup:
+    builder = InlineKeyboardBuilder()
+    builder.button(text="Yes, refund now", callback_data=f"adm:rfgo:{rid}")
+    builder.button(text="Cancel", callback_data=f"adm:rf:{rid}")
+
+    return builder.as_markup()
+
+
+def get_stuck_events(items: list[PaymentEvent]) -> InlineKeyboardMarkup :
+    builder = InlineKeyboardBuilder()
+    for e in items:
+        builder.button(text=f"#{e.id} {e.provider.value} tries={e.attempts}", callback_data=f"adm:ev:{e.id}")
+    builder.adjust(1)
+
+    return builder.as_markup()
+
+
+def get_retry_event(ev: PaymentEvent) -> InlineKeyboardMarkup :
+
+    builder = InlineKeyboardBuilder()
+    if ev.processed_at is None:
+        builder.button(text="🔁 Retry now", callback_data=f"adm:evretry:{ev.id}")

@@ -10,7 +10,6 @@ from services.billing.utils import Eligibility
 INT32 = 2**31 - 1
 INT64 = 2**63 - 1
 
-MAX_EVENT_ATTEMPTS = 10
 UNLIMITED = -1
 
 class RetryResult(str, Enum):

@@ -12,6 +12,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from core.db_worker import get_isolated_session
 from core.models.billing import PaymentEvent
+from core.config import MAX_EVENT_ATTEMPTS
+
 from financial_bot.handlers.utils import (
     formatters,
     get_month_boundaries,
@@ -179,7 +181,7 @@ async def reconcile_events(limit: int = 20) -> None:
             select(PaymentEvent)
             .where(PaymentEvent.processed_at.is_(None),
                    PaymentEvent.received_at < utcnow() - timedelta(minutes=2),
-                   PaymentEvent.attempts < 10)
+                   PaymentEvent.attempts < MAX_EVENT_ATTEMPTS)
             .with_for_update(skip_locked=True).limit(limit)
         )).scalars().all()
         for ev in events:

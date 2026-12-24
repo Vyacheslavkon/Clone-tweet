@@ -6,8 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from core.models import UserBot, UsageCounter, Payment
 from core.models.billing import RefundRequest, PaymentEvent
 from core.models.enums import RefundStatus
+from core.config import MAX_EVENT_ATTEMPTS
 
-from services.admin.utils import INT32, INT64, QuotaLine, UserCard, RefundView, RetryResult, MAX_EVENT_ATTEMPTS
+from services.admin.utils import INT32, INT64, QuotaLine, UserCard, RefundView, RetryResult
 from services.billing.repositories import get_active_subscription, had_trial, refund_eligibility, log_admin_action, \
     process_event
 from services.billing.utils import utcnow, period_key, parse_limit, QUOTA_METRICS

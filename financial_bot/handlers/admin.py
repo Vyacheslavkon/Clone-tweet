@@ -1,14 +1,28 @@
+from functools import partial
+from html import escape
+
 from aiogram import Router, F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, Message
+from loguru import logger
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from core.models.billing import PaymentEvent
 from financial_bot.filters import IsAdmin
-from financial_bot.keyboards.inline import card_kb, return_user_for_admin, block_user
-from services.admin.repositories import get_user_card, find_users, set_user_blocked
-from services.admin.utils import format_card
-from services.billing.repositories import log_admin_action
+from financial_bot.handlers.billing import telegram_refund
+from financial_bot.handlers.utils import format_refund, notify
+from financial_bot.keyboards.inline import (card_kb, return_user_for_admin,
+                                            block_user, admin_rf_kb,
+                                            get_list_open_refund, get_conf_ref_by_admin,
+                                            get_stuck_events, get_retry_event)
+from services.admin.repositories import get_user_card, find_users, set_user_blocked, get_refund_view, list_open_refunds, \
+    list_stuck_events, retry_event
+from services.admin.utils import format_card, RetryResult
+from services.billing.repositories import log_admin_action, approve_refund, reject_refund
+from services.billing.utils import DecisionResult
+from services.utils_pipelines import get_translator
 
 admin_router = Router(name="admin")
 admin_router.message.filter(IsAdmin(), F.chat.type == "private")
@@ -25,6 +39,26 @@ async def _render(session: AsyncSession, user_id: int, admin_tg_id: int):
 
 
 def _uid(callback: CallbackQuery) -> int | None:
+    try:
+        return int((callback.data or "").split(":")[2])
+    except (IndexError, ValueError):
+        return None
+
+
+
+async def _show_refund(callback: CallbackQuery, session: AsyncSession, rid: int) -> None:
+    view = await get_refund_view(session, rid)
+    if view is None or not isinstance(callback.message, Message):
+        await callback.answer("Not found", show_alert=True)
+        return
+    try:
+        await callback.message.edit_text(format_refund(view), reply_markup=admin_rf_kb(view.request))
+    except TelegramBadRequest:           # "message is not modified"
+        pass
+    await callback.answer()
+
+
+def _arg(callback: CallbackQuery) -> int | None:
     try:
         return int((callback.data or "").split(":")[2])
     except (IndexError, ValueError):
@@ -98,3 +132,133 @@ async def cb_unblock(callback: CallbackQuery, session: AsyncSession, admin_id: i
     view = await _render(session, uid, admin_id)
     if view and isinstance(callback.message, Message):
         await callback.message.edit_text(view[0], reply_markup=view[1])
+
+
+@admin_router.message(Command("refunds"))
+async def cmd_refunds(message: Message, session: AsyncSession):
+    items = await list_open_refunds(session)
+    if not items:
+        await message.answer("No open refund requests.")
+        return
+
+    await message.answer("Open refund requests:", reply_markup=get_list_open_refund(items))
+
+# ?
+@admin_router.callback_query(F.data == "adm:rflist")
+async def cb_rflist(callback: CallbackQuery, session: AsyncSession):
+    items = await list_open_refunds(session)
+    if not isinstance(callback.message, Message):
+        await callback.answer()
+        return
+
+    await callback.message.edit_text("Open refund requests:" if items else "No open refund requests.",
+                                     reply_markup=get_list_open_refund(items))
+    await callback.answer()
+
+
+@admin_router.callback_query(F.data.startswith("adm:rf:"))
+async def cb_rf(callback: CallbackQuery, session: AsyncSession):
+    rid = _arg(callback)
+    if rid is None:
+        await callback.answer()
+        return
+    await _show_refund(callback, session, rid)
+
+
+@admin_router.callback_query(F.data.startswith("adm:rfok:"))          # подтверждение
+async def cb_rf_confirm(callback: CallbackQuery):
+    rid = _arg(callback)
+    if rid is None or not isinstance(callback.message, Message):
+        await callback.answer()
+        return
+
+    await callback.message.edit_text(
+        f"Refund request #{rid}? Money is returned immediately and cannot be undone.",
+        reply_markup=get_conf_ref_by_admin(rid))
+    await callback.answer()
+
+
+@admin_router.callback_query(F.data.startswith("adm:rfgo:"))
+async def cb_rf_go(callback: CallbackQuery, session: AsyncSession, admin_id: int):
+    rid = _arg(callback)
+    if rid is None or callback.bot is None:
+        await callback.answer()
+        return
+    try:
+        result = await approve_refund(
+            session, admin_id, rid, partial(telegram_refund, callback.bot))
+    except SQLAlchemyError:
+        await session.rollback()
+        logger.exception("Refund {id}: money may be returned but DB not finalized", id=rid)
+        await callback.answer("Not recorded. Press again in 2 minutes.", show_alert=True)
+        return
+
+    labels = {
+        DecisionResult.DONE: "Refunded",
+        DecisionResult.NOT_FOUND: "Not found",
+        DecisionResult.WRONG_STATE: "Already decided",
+        DecisionResult.BUSY: "Another approval is in progress",
+        DecisionResult.GATEWAY_FAILED: "Telegram refused, see note",
+    }
+    await callback.answer(labels[result], show_alert=result != DecisionResult.DONE)
+
+    if result == DecisionResult.DONE:
+        view = await get_refund_view(session, rid)
+        if view:
+            tr = get_translator(view.user.language_code)  # ?
+            await notify(callback.bot, view.user.tg_id,
+                         tr("✅ Your refund was approved. The subscription is closed."))
+    await _show_refund(callback, session, rid)
+
+
+@admin_router.callback_query(F.data.startswith("adm:rfno:"))
+async def cb_rf_reject(callback: CallbackQuery, session: AsyncSession, admin_id: int):
+    rid = _arg(callback)
+    if rid is None or callback.bot is None:
+        await callback.answer()
+        return
+    result = await reject_refund(session, admin_id, rid, "rejected by admin")
+    await callback.answer("Rejected" if result == DecisionResult.DONE else "Already decided")
+    if result == DecisionResult.DONE:
+        view = await get_refund_view(session, rid)
+        if view:
+            tr = get_translator(view.user.language_code) # ?
+            await notify(callback.bot, view.user.tg_id,
+                         tr("Your refund request was declined. Use /paysupport for questions."))
+    await _show_refund(callback, session, rid)
+
+
+@admin_router.message(Command("events"))
+async def cmd_events(message: Message, session: AsyncSession):
+    items = await list_stuck_events(session)
+    if not items:
+        await message.answer("No stuck payment events.")
+        return
+
+    await message.answer("Stuck payment events:", reply_markup=get_stuck_events(items))
+
+
+@admin_router.callback_query(F.data.startswith("adm:ev:"))
+async def cb_event(callback: CallbackQuery, session: AsyncSession):
+    eid = _arg(callback)
+    ev = await session.get(PaymentEvent, eid) if eid else None
+    if ev is None or not isinstance(callback.message, Message):
+        await callback.answer("Not found", show_alert=True)
+        return
+
+    await callback.message.edit_text(
+        f"<b>Event #{ev.id}</b> {ev.provider.value}\n"
+        f"id=<code>{escape(ev.external_id)}</code>\n"
+        f"attempts={ev.attempts} processed={'yes' if ev.processed_at else 'no'}\n"
+        f"error: {escape(ev.last_error or '-')}", reply_markup=get_retry_event(ev))
+    await callback.answer()
+
+
+@admin_router.callback_query(F.data.startswith("adm:evretry:"))
+async def cb_event_retry(callback: CallbackQuery, session: AsyncSession, admin_id: int):
+    eid = _arg(callback)
+    if eid is None:
+        await callback.answer()
+        return
+    result = await retry_event(session, admin_id, eid)
+    await callback.answer(result.value, show_alert=result == RetryResult.FAILED)

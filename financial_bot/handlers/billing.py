@@ -1,6 +1,4 @@
-from decimal import Decimal
-
-from aiogram import F, Router
+from aiogram import F, Router, Bot
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
 from aiogram.types import LabeledPrice, Message, PreCheckoutQuery, CallbackQuery, InlineKeyboardMarkup
@@ -12,19 +10,28 @@ from core.models import Plan, UserBot
 from core.models.billing import PaymentEvent, Payment
 from core.models.enums import PlanCode, PaymentProvider
 from financial_bot.filters import I18nTextFilter
-from financial_bot.handlers.utils import to_local_time
-from financial_bot.keyboards.inline import plans_keyboard, get_plans, offer_trial
+from financial_bot.handlers.utils import to_local_time, notify
+from financial_bot.keyboards.inline import  get_plans, offer_trial, confirmation_refund, refund_completed
 from financial_bot.middlewares import LazyUser
 from aiogram.utils.i18n import gettext as _
 
-from services.billing.repositories import apply_payment, get_active_subscription, \
-    store_event, process_event, apply_refund, get_trial_offer, grant_trial, get_sale_plans # store_event, process_event
-from services.billing.utils import parse_payload, make_payload, GrantResult
+from services.billing.repositories import get_active_subscription, \
+    store_event, process_event, apply_refund, get_trial_offer, grant_trial, get_sale_plans, \
+    latest_refundable_payment, refund_eligibility, create_refund_request  # store_event, process_event
+from services.billing.utils import parse_payload, make_payload, GrantResult, RefundGatewayError, CreateResult
 
 billing_router = Router()
 
 STARS = "XTR"
 PAID_PLANS = (PlanCode.PRO,)
+
+
+async def telegram_refund(bot: Bot, tg_id: int, charge_id: str) -> None:
+    try:
+        await bot.refund_star_payment(user_id=tg_id, telegram_payment_charge_id=charge_id)
+    except TelegramAPIError as exc:
+        raise RefundGatewayError(
+            str(exc), already_refunded="CHARGE_ALREADY_REFUNDED" in str(exc)) from exc
 
 
 @billing_router.message(I18nTextFilter("Subscription"))
@@ -34,11 +41,14 @@ async def show_plans(message: Message, session: AsyncSession, user: LazyUser) ->
         return
 
     plans = await get_sale_plans(session)
-
+    refund = False
     sub = await get_active_subscription(session, db_user.id)
     if sub:
         header = (_("Active until {d:%d.%m.%Y}. Buying extends it.").format(
             d=to_local_time(sub.expires_at, db_user.timezone)))
+        payment = await latest_refundable_payment(session, db_user.id)
+        if payment and (await refund_eligibility(session, payment)).ok:
+            refund = True
     else:
         header = _("You have no active subscription.")
         offer = await get_trial_offer(session, db_user.id)
@@ -47,7 +57,7 @@ async def show_plans(message: Message, session: AsyncSession, user: LazyUser) ->
             await message.answer(text, reply_markup=offer_trial(True))
 
 
-    await message.answer(header, reply_markup=get_plans(plans))
+    await message.answer(header, reply_markup=get_plans(plans, refund))
 
 
 # 1. Выставить счёт
@@ -199,3 +209,60 @@ async def not_trial(callback: CallbackQuery, session: AsyncSession) -> None:
     plans = await get_sale_plans(session)
 
     await  callback.message.answer("Choose a plan:", reply_markup=get_plans(plans))
+
+
+@billing_router.callback_query(F.data == "refund:ask")
+async def refund_ask(callback: CallbackQuery, session: AsyncSession, user: LazyUser) -> None:
+    await callback.answer()
+    db_user = await user.get()
+    if db_user is None or not isinstance(callback.message, Message):
+        return
+    payment = await latest_refundable_payment(session, db_user.id)
+    if payment is None:
+        await callback.message.edit_text(_("No payment can be refunded."))
+        return
+    elig = await refund_eligibility(session, payment)
+    if not elig.ok:
+        reasons = {
+            "window_expired": _("The refund period has expired."),
+            "too_much_used": _("Too much of the plan has been used for an automatic refund."),
+        }
+        await callback.message.edit_text(
+            reasons.get(elig.reason, _("This payment cannot be refunded. Use /paysupport.")))
+        return
+    payment_id = payment.id
+    await callback.message.edit_text(
+        _("Request a refund of {a} ⭐? The subscription will be closed after approval.")
+        .format(a=int(payment.amount)), reply_markup=confirmation_refund(payment_id))
+
+
+
+@billing_router.callback_query(F.data.startswith("refund:send:"))
+async def refund_send(callback: CallbackQuery, session: AsyncSession, user: LazyUser,
+                      admin_id: int) -> None:
+    await callback.answer()
+    db_user = await user.get()
+    if db_user is None or not isinstance(callback.message, Message) or not callback.data:
+        return
+    try:
+        payment_id = int(callback.data.rsplit(":", 1)[1])
+    except ValueError:
+        return
+
+    out = await create_refund_request(session, db_user.id, payment_id)
+    await session.commit()
+
+    texts = {
+        CreateResult.CREATED: _("✅ Request sent. We will answer soon."),
+        CreateResult.ALREADY_REQUESTED: _("A request for this payment already exists."),
+        CreateResult.NOT_ELIGIBLE: _("This payment cannot be refunded automatically."),
+        CreateResult.PAYMENT_NOT_FOUND: _("Payment not found."),
+    }
+    await callback.message.edit_text(texts[out.result])
+
+    if out.result == CreateResult.CREATED and out.request is not None:
+        request_id = out.request.id
+
+        await notify(callback.bot, admin_id,
+                     f"💸 Refund request #{out.request.id} from user #{db_user.id}",
+                     refund_completed(request_id))

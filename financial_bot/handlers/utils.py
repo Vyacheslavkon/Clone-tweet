@@ -1,14 +1,19 @@
 import calendar
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from html import escape
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from aiogram import Bot
+from aiogram.exceptions import TelegramAPIError
 from aiogram.utils.i18n import get_i18n
 from aiogram.utils.i18n import gettext as _
 from aiogram.utils.i18n import gettext as global_gettext
+from loguru import logger
 
 from financial_bot.general_utils import format_amount
 from financial_bot.schemas import Plan
+from services.admin.utils import RefundView
 
 
 def check_value_budget(amount: str) -> Decimal | str:
@@ -307,5 +312,28 @@ def format_transaction_card(
 def is_valid_timezone(tz_value: str) -> bool:
 
     return _load_zone(tz_value) is not None
+
+
+def format_refund(v: RefundView) -> str:
+    r, p, u = v.request, v.payment, v.user
+    return "\n".join([
+        f"<b>Refund #{r.id}</b>  status=<b>{r.status.value}</b>",
+        f"User: #{u.id} tg=<code>{u.tg_id}</code>",
+        f"Payment: {p.amount} {escape(p.currency)} on {p.created_at:%Y-%m-%d %H:%M} UTC",
+        f"Charge: <code>{escape(p.external_payment_id)}</code>",
+        f"Policy now: {'✅' if v.eligibility.ok else '⚠️'} {v.eligibility.reason}",
+        f"Policy at request: {r.eligibility_reason}",
+        f"Comment: {escape(r.user_comment or '-')}",
+        f"Note: {escape(r.decision_note or '-')}",
+    ])
+
+
+
+
+async def notify(bot: Bot, chat_id: int, text: str, reply_markup=None) -> None:
+    try:
+        await bot.send_message(chat_id, text, reply_markup=reply_markup)
+    except TelegramAPIError as exc:
+        logger.warning("Notify {c} failed: {e}", c=chat_id, e=exc)
 
 
