@@ -1,18 +1,23 @@
 import os
 import uuid
+from decimal import Decimal
+from unittest.mock import AsyncMock
+
 import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from core.models.billing import Plan, PlanCode, Subscription, SubscriptionStatus, Payment
+from core.models.billing import Plan, PlanCode, Subscription, SubscriptionStatus, Payment, RefundRequest
+from core.models.enums import PaymentProvider
 from core.models.user import UserBot
 from datetime import timedelta, datetime, timezone
 from services.billing.utils import utcnow
-from services.billing.repositories import consume_quota
+from services.billing.repositories import consume_quota, apply_payment
 
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 if TEST_DATABASE_URL is None:
     raise ValueError("TEST_DATABASE_URL is not set in environment variables")
+
 
 async def _consume_once(factory, user_id: int):
     async with factory() as s:
@@ -93,4 +98,25 @@ async def pro_subscription(real_factory, committed_user):
         ))
         await s.commit()
     return committed_user
+
+
+
+# @pytest.fixture
+# async def paid(test_session, test_user, pro_plan):
+#     """Successful Stars payment with an active subscription ."""
+#     await apply_payment(
+#         test_session, provider=PaymentProvider.TELEGRAM_STARS, external_id="charge-1",
+#         user_id=test_user.id, plan=pro_plan, amount=Decimal(100), currency="XTR", raw={})
+#     return await test_session.scalar(select(Payment).where(Payment.external_payment_id == "charge-1"))
+
+
+@pytest.fixture
+def gateway():
+    return AsyncMock()                      # refund_fn(tg_id, charge_id)
+
+
+async def status(session, req_id):
+    await session.refresh(await session.get(RefundRequest, req_id))
+    return (await session.get(RefundRequest, req_id)).status
+
 

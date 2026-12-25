@@ -1,6 +1,10 @@
 from sqlalchemy import select, func
 
 from core.models import AdminAudit
+from core.models.billing import RefundRequest
+from core.models.enums import RefundStatus
+from tests.test_bot.conftest import request
+from tests.test_bot.test_billing.conftest import status
 from tests.test_bot.utils import sent_texts
 
 ADMIN_TG_ID = 12345678
@@ -34,3 +38,34 @@ async def test_non_admin_cannot_block(test_dp, mock_bot, create_mock_update, tes
     await test_dp.feed_update(mock_bot, create_callback(f"adm:blockok:{test_user.id}", test_user.tg_id, 1))
     await test_session.refresh(test_user)
     assert test_user.is_blocked is False
+
+
+async def test_user_refund_request_notifies_admin(test_dp, mock_bot, create_mock_update,
+                                                  test_session, test_user, paid):
+    _m, cb = create_mock_update
+    await test_dp.feed_update(mock_bot, cb(f"refund:send:{paid.id}", test_user.tg_id, 1))
+
+    req = await test_session.scalar(select(RefundRequest))
+    assert req is not None and req.status == RefundStatus.PENDING
+    # The admin is notified by a direct call to `bot.send_message`, rather than by a method object.
+    assert any(c.args[0] == ADMIN_TG_ID for c in mock_bot.send_message.await_args_list)
+
+
+async def test_non_admin_cannot_approve(test_dp, mock_bot, create_mock_update, test_session, test_user, paid):
+    rid = await request(test_session, test_user, paid)
+    _m, cb = create_mock_update
+    await test_dp.feed_update(mock_bot, cb(f"adm:rfgo:{rid}", test_user.tg_id, 1))
+    mock_bot.refund_star_payment.assert_not_awaited()
+    assert await status(test_session, rid) == RefundStatus.PENDING
+
+
+async def test_admin_approves_with_confirmation(test_dp, mock_bot, create_mock_update,
+                                                test_session, test_user, paid):
+    rid = await request(test_session, test_user, paid)
+    _m, cb = create_mock_update
+    await test_dp.feed_update(mock_bot, cb(f"adm:rfok:{rid}", ADMIN_TG_ID, 1))   # только вопрос
+    mock_bot.refund_star_payment.assert_not_awaited()
+    await test_dp.feed_update(mock_bot, cb(f"adm:rfgo:{rid}", ADMIN_TG_ID, 2))
+    mock_bot.refund_star_payment.assert_awaited_once_with(
+        user_id=test_user.tg_id, telegram_payment_charge_id="charge-1")
+    assert await status(test_session, rid) == RefundStatus.APPROVED

@@ -17,7 +17,7 @@ from aiogram.utils.i18n import I18n, I18nMiddleware
 from loguru import logger
 from sqlalchemy import select
 
-from core.models.enums import PlanCode, SubscriptionStatus
+from core.models.enums import PlanCode, SubscriptionStatus, PaymentProvider
 from financial_bot.handlers.adding_data import router_data
 from financial_bot.handlers.ai_consultant import ai_router
 from financial_bot.handlers.common import router
@@ -35,6 +35,7 @@ from financial_bot.repositories import (
 )
 from financial_bot.schemas import AddData, CreateUser, Plan
 from services.analysis_cache import FinancialCacheService
+from services.billing.repositories import apply_payment, create_refund_request
 from services.celery_app import app as celery_app
 from services.client import AIService, Backend, ai_service
 from services.schemas import (
@@ -44,7 +45,7 @@ from services.schemas import (
     ReceiptListAnalysisSchema,
     WeeklyAnalysisResponse,
 )
-from core.models.billing import Plan, Subscription
+from core.models.billing import Plan, Subscription, Payment
 
 current_file_path = Path(__file__).resolve()
 base_dir = current_file_path.parent.parent.parent
@@ -719,3 +720,17 @@ async def make_sub(test_session):
         return sub
 
     return _create
+
+
+@pytest.fixture
+async def paid(test_session, test_user, pro_plan):
+    """Successful Stars payment with an active subscription ."""
+    await apply_payment(
+        test_session, provider=PaymentProvider.TELEGRAM_STARS, external_id="charge-1",
+        user_id=test_user.id, plan=pro_plan, amount=Decimal(100), currency="XTR", raw={})
+    return await test_session.scalar(select(Payment).where(Payment.external_payment_id == "charge-1"))
+
+
+async def request(session, user, paid):
+    out = await create_refund_request(session, user.id, paid.id)
+    return out.request.id

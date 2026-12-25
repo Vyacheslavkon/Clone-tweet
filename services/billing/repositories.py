@@ -407,8 +407,9 @@ async def get_sale_plans(session: AsyncSession) -> list[Plan]:
         select(Plan).where(Plan.code.in_((PlanCode.PRO,)), Plan.is_active.is_(True), Plan.currency == "XTR")
     )).scalars().all())
 
+
 async def latest_refundable_payment(session: AsyncSession, user_id: int) -> Payment | None:
-    """Последний успешный платёж Stars, по которому ещё нет заявки."""
+    """The most recent successful Stars payment for which no request has been submitted yet."""
     return await session.scalar(
         select(Payment).where(
             Payment.user_id == user_id,
@@ -471,7 +472,7 @@ async def approve_refund(
     """
     now = now or utcnow()
 
-    # шаг 1
+    # step 1
     req = await session.scalar(
         select(RefundRequest).where(RefundRequest.id == request_id).with_for_update())
     if req is None:
