@@ -16,8 +16,8 @@ class SubscriptionStatus(str, Enum):
 
 class UsageMetric(str, Enum):
     VOICE = "voice"
-    AI_WEEKLY = "ai_weekly"
-    AI_MONTHLY = "ai_monthly"
+    AI_WEEKLY = "weekly_report"
+    AI_MONTHLY = "monthly_report"
 
 
 class PaymentProvider(str, Enum):

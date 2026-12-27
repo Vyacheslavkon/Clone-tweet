@@ -233,8 +233,8 @@ def get_plans(plans: list[Plan], refund: bool)-> InlineKeyboardMarkup :
             text=f"{p.name} · {int(p.price_amount)} ⭐ · {p.duration_days} d",
             callback_data=f"buy:{p.code.value}",
         )
-    if refund:
-        builder.button(text=_("Request a refund"), callback_data="refund:ask")
+    #if refund:
+    builder.button(text=_("Request a refund"), callback_data="refund:ask")
     builder.adjust(1)
 
     return builder.as_markup()

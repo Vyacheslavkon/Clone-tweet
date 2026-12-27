@@ -166,6 +166,7 @@ async def test_recent_processing_is_busy_old_one_resumes(test_session, test_user
     req = await test_session.get(RefundRequest, rid)
     req.status, req.decided_at = RefundStatus.PROCESSING, utcnow()
     await test_session.commit()
+    #await test_session.flush()
     assert await approve_refund(test_session, ADMIN, rid, gateway) == DecisionResult.BUSY
     gateway.assert_not_awaited()
 
