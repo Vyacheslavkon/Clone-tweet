@@ -62,3 +62,10 @@ SUPPORTED_CURRENCY_CODES = {code for code, _icon in SUPPORTED_CURRENCIES}
 
 def format_amount(amount: Decimal | float, currency: str) -> str:
     return f"{amount:,.0f} {currency}".replace(",", " ")
+
+
+REOPEN_REASONS = {
+    "err": "admin mistake",
+    "sup": "support appeal",
+    "new": "new information",
+}

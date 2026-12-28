@@ -539,3 +539,27 @@ async def reject_refund(
     await log_admin_action(session, admin_tg_id, "refund_rejected", user, request_id=req.id)
     await session.commit()
     return DecisionResult.DONE
+
+
+
+async def reopen_refund(session: AsyncSession, admin_tg_id: int, request_id: int, reason: str) -> DecisionResult:
+    """REJECTED -> PENDING. The decision is not erased: the previous data is moved to the log."""
+    reason = reason.strip()
+    if not reason:
+        return DecisionResult.WRONG_STATE
+    req = await session.scalar(
+        select(RefundRequest).where(RefundRequest.id == request_id).with_for_update())
+    if req is None:
+        return DecisionResult.NOT_FOUND
+    if req.status != RefundStatus.REJECTED:
+        await session.commit()
+        return DecisionResult.WRONG_STATE
+    user = await session.get(UserBot, req.user_id)
+    await log_admin_action(session, admin_tg_id, "refund_reopened", user,
+                           request_id=req.id, previous_note=req.decision_note,
+                           previous_admin=req.decided_by_tg_id, reason=reason[:200])
+    req.status = RefundStatus.PENDING
+    req.decision_note = f"reopened: {reason[:200]}"
+    req.decided_at = None
+    await session.commit()
+    return DecisionResult.DONE

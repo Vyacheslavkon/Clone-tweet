@@ -208,7 +208,7 @@ async def not_trial(callback: CallbackQuery, session: AsyncSession) -> None:
 
     plans = await get_sale_plans(session)
 
-    await  callback.message.answer("Choose a plan:", reply_markup=get_plans(plans))
+    await  callback.message.answer("Choose a plan:", reply_markup=get_plans(plans, False))
 
 
 @billing_router.callback_query(F.data == "refund:ask")

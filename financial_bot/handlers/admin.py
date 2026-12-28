@@ -11,16 +11,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.models.billing import PaymentEvent
 from financial_bot.filters import IsAdmin
+from financial_bot.general_utils import REOPEN_REASONS
 from financial_bot.handlers.billing import telegram_refund
-from financial_bot.handlers.utils import format_refund, notify
+from financial_bot.handlers.utils import format_refund, notify, REFUND_FILTERS
 from financial_bot.keyboards.inline import (card_kb, return_user_for_admin,
                                             block_user, admin_rf_kb,
                                             get_list_open_refund, get_conf_ref_by_admin,
-                                            get_stuck_events, get_retry_event)
+                                            get_stuck_events, get_retry_event, get_reason_reopen)
 from services.admin.repositories import get_user_card, find_users, set_user_blocked, get_refund_view, list_open_refunds, \
-    list_stuck_events, retry_event
+    list_stuck_events, retry_event, list_refunds
 from services.admin.utils import format_card, RetryResult
-from services.billing.repositories import log_admin_action, approve_refund, reject_refund
+from services.billing.repositories import log_admin_action, approve_refund, reject_refund, reopen_refund
 from services.billing.utils import DecisionResult
 from services.utils_pipelines import get_translator
 
@@ -134,14 +135,31 @@ async def cb_unblock(callback: CallbackQuery, session: AsyncSession, admin_id: i
         await callback.message.edit_text(view[0], reply_markup=view[1])
 
 
+# @admin_router.message(Command("refunds"))
+# async def cmd_refunds(message: Message, session: AsyncSession):
+#     items = await list_open_refunds(session)
+#     if not items:
+#         await message.answer("No open refund requests.")
+#         return
+#
+#     await message.answer("Open refund requests:", reply_markup=get_list_open_refund(items))
+
+
 @admin_router.message(Command("refunds"))
-async def cmd_refunds(message: Message, session: AsyncSession):
-    items = await list_open_refunds(session)
+async def cmd_refunds(message: Message, command: CommandObject, session: AsyncSession):
+    key = (command.args or "open").strip().lower()
+    statuses = REFUND_FILTERS.get(key)
+    if statuses is None:
+        await message.answer("Usage: /refunds open|rejected|approved|all")
+        return
+    # закрытые заявки интересны в обратном порядке: сначала свежие
+    items = await list_refunds(session, statuses, newest_first=key != "open")
     if not items:
-        await message.answer("No open refund requests.")
+        await message.answer(f"No refund requests ({key}).")
         return
 
-    await message.answer("Open refund requests:", reply_markup=get_list_open_refund(items))
+    await message.answer(f"Refund requests ({key}):", reply_markup=get_list_open_refund(items))
+
 
 # ?
 @admin_router.callback_query(F.data == "adm:rflist")
@@ -228,6 +246,36 @@ async def cb_rf_reject(callback: CallbackQuery, session: AsyncSession, admin_id:
     await _show_refund(callback, session, rid)
 
 
+@admin_router.callback_query(F.data.startswith("adm:rfre:"))
+async def cb_rf_reopen_ask(callback: CallbackQuery):
+    rid = _arg(callback)
+    if rid is None or not isinstance(callback.message, Message):
+        await callback.answer()
+        return
+
+    await callback.message.edit_text(
+        f"Reopen refund request #{rid}? Choose a reason "
+        f"(or use /reopenrefund {rid} your text):", reply_markup=get_reason_reopen(rid))
+    await callback.answer()
+
+
+
+@admin_router.callback_query(F.data.startswith("adm:rfrego:"))
+async def cb_rf_reopen_do(callback: CallbackQuery, session: AsyncSession, admin_id: int):
+    parts = (callback.data or "").split(":")
+    try:
+        rid, reason = int(parts[2]), REOPEN_REASONS[parts[3]]
+    except (IndexError, ValueError, KeyError):
+        await callback.answer()
+        return
+    result = await reopen_refund(session, admin_id, rid, reason)
+    await callback.answer(
+        "Reopened" if result == DecisionResult.DONE else f"Not reopened: {result.value}",
+        show_alert=result != DecisionResult.DONE)
+    await _show_refund(callback, session, rid)
+
+
+
 @admin_router.message(Command("events"))
 async def cmd_events(message: Message, session: AsyncSession):
     items = await list_stuck_events(session)
@@ -262,3 +310,13 @@ async def cb_event_retry(callback: CallbackQuery, session: AsyncSession, admin_i
         return
     result = await retry_event(session, admin_id, eid)
     await callback.answer(result.value, show_alert=result == RetryResult.FAILED)
+
+
+@admin_router.message(Command("reopenrefund"))
+async def cmd_reopen(message: Message, command: CommandObject, session: AsyncSession, admin_id: int):
+    parts = (command.args or "").split(maxsplit=1)
+    if len(parts) < 2 or not parts[0].isdigit():
+        await message.answer("Usage: /reopenrefund id reason")
+        return
+    result = await reopen_refund(session, admin_id, int(parts[0]), parts[1])
+    await message.answer("Reopened" if result == DecisionResult.DONE else f"Not reopened: {result.value}")

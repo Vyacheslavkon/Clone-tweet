@@ -11,7 +11,7 @@ from financial_bot.filters import DeleteTransactionCallback
 from financial_bot.general_utils import (
     POPULAR_TIMEZONES,
     SUPPORTED_CURRENCIES,
-    SUPPORTED_LANGUAGES,
+    SUPPORTED_LANGUAGES, REOPEN_REASONS,
 )
 
 from core.models.billing import Plan, Payment, RefundRequest, PaymentEvent
@@ -233,9 +233,9 @@ def get_plans(plans: list[Plan], refund: bool)-> InlineKeyboardMarkup :
             text=f"{p.name} · {int(p.price_amount)} ⭐ · {p.duration_days} d",
             callback_data=f"buy:{p.code.value}",
         )
-    #if refund:
-    builder.button(text=_("Request a refund"), callback_data="refund:ask")
-    builder.adjust(1)
+    if refund:
+        builder.button(text=_("Request a refund"), callback_data="refund:ask")
+        builder.adjust(1)
 
     return builder.as_markup()
 
@@ -307,6 +307,8 @@ def admin_rf_kb(req: RefundRequest) -> InlineKeyboardMarkup:
     if req.status == RefundStatus.PENDING:
         builder.button(text="❌ Reject", callback_data=f"adm:rfno:{req.id}")
     builder.button(text="⬅ List", callback_data="adm:rflist")
+    if req.status == RefundStatus.REJECTED:
+        builder.button(text="♻ Reopen", callback_data=f"adm:rfre:{req.id}")
     builder.adjust(2)
 
     return builder.as_markup()
@@ -343,3 +345,17 @@ def get_retry_event(ev: PaymentEvent) -> InlineKeyboardMarkup :
     builder = InlineKeyboardBuilder()
     if ev.processed_at is None:
         builder.button(text="🔁 Retry now", callback_data=f"adm:evretry:{ev.id}")
+
+    return builder.as_markup()
+
+
+
+def get_reason_reopen(rid: int) -> InlineKeyboardMarkup:
+
+    builder = InlineKeyboardBuilder()
+    for code, label in REOPEN_REASONS.items():
+        builder.button(text=label, callback_data=f"adm:rfrego:{rid}:{code}")
+    builder.button(text="Cancel", callback_data=f"adm:rf:{rid}")
+    builder.adjust(1)
+
+    return builder.as_markup()

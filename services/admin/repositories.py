@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Sequence
 
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -87,11 +88,22 @@ async def get_refund_view(session: AsyncSession, request_id: int,
     return RefundView(req, payment, user, await refund_eligibility(session, payment, now))
 
 
-async def list_open_refunds(session: AsyncSession, limit: int = 10) -> list[RefundRequest]:
+async def list_refunds(session: AsyncSession, statuses: Sequence[RefundStatus],
+                       limit: int = 10, newest_first: bool = False) -> list[RefundRequest]:
+    order = RefundRequest.created_at.desc() if newest_first else RefundRequest.created_at
     return list((await session.scalars(
-        select(RefundRequest)
-        .where(RefundRequest.status.in_([RefundStatus.PENDING, RefundStatus.PROCESSING]))
-        .order_by(RefundRequest.created_at).limit(limit))).all())
+        select(RefundRequest).where(RefundRequest.status.in_(statuses))
+        .order_by(order).limit(limit))).all())
+
+
+async def list_open_refunds(session: AsyncSession, limit: int = 10) -> list[RefundRequest]:
+    return await list_refunds(session, [RefundStatus.PENDING, RefundStatus.PROCESSING], limit)
+
+# async def list_open_refunds(session: AsyncSession, limit: int = 10) -> list[RefundRequest]:
+#     return list((await session.scalars(
+#         select(RefundRequest)
+#         .where(RefundRequest.status.in_([RefundStatus.PENDING, RefundStatus.PROCESSING]))
+#         .order_by(RefundRequest.created_at).limit(limit))).all())
 
 
 async def list_stuck_events(session: AsyncSession, limit: int = 10) -> list[PaymentEvent]:

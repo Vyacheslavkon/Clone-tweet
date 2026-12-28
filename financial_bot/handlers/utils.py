@@ -11,9 +11,18 @@ from aiogram.utils.i18n import gettext as _
 from aiogram.utils.i18n import gettext as global_gettext
 from loguru import logger
 
+from core.models.enums import RefundStatus
 from financial_bot.general_utils import format_amount
 from financial_bot.schemas import Plan
 from services.admin.utils import RefundView
+
+
+REFUND_FILTERS: dict[str, tuple[RefundStatus, ...]] = {
+    "open": (RefundStatus.PENDING, RefundStatus.PROCESSING),
+    "rejected": (RefundStatus.REJECTED,),
+    "approved": (RefundStatus.APPROVED,),
+    "all": tuple(RefundStatus),
+}
 
 
 def check_value_budget(amount: str) -> Decimal | str:
