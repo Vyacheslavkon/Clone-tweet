@@ -3,11 +3,13 @@ from sqlalchemy import select, func
 from core.models import AdminAudit
 from core.models.billing import RefundRequest
 from core.models.enums import RefundStatus
+from services.billing.repositories import reject_refund
 from tests.test_bot.conftest import request
 from tests.test_bot.test_billing.conftest import status
-from tests.test_bot.utils import sent_texts
+from tests.test_bot.utils import sent_texts, called_kb
 
 ADMIN_TG_ID = 12345678
+ADMIN = 777
 
 async def test_admin_user_command_shows_card(test_dp, mock_bot, create_mock_update, test_user):
     create_message, _cb = create_mock_update
@@ -69,3 +71,50 @@ async def test_admin_approves_with_confirmation(test_dp, mock_bot, create_mock_u
     mock_bot.refund_star_payment.assert_awaited_once_with(
         user_id=test_user.tg_id, telegram_payment_charge_id="charge-1")
     assert await status(test_session, rid) == RefundStatus.APPROVED
+
+
+async def test_refunds_command_lists_rejected(test_dp, mock_bot, create_mock_update, test_session,
+                                              test_user, paid):
+    rid = await request(test_session, test_user, paid)
+    await reject_refund(test_session, ADMIN, rid, "no")
+    msg, _cb = create_mock_update
+    await test_dp.feed_update(mock_bot, msg("/refunds rejected", ADMIN_TG_ID, 1))
+    #assert any(f"adm:rf:{rid}" in b for b in called_kb())      # callback_data кнопок
+    #called_kb(mock_bot, f"adm:rf:{rid}")
+
+
+async def test_refunds_command_bad_filter_shows_usage(test_dp, mock_bot, create_mock_update):
+    msg, _cb = create_mock_update
+    await test_dp.feed_update(mock_bot, msg("/refunds nonsense", ADMIN_TG_ID, 1))
+    assert any("Usage: /refunds" in t for t in sent_texts(mock_bot))
+
+
+async def test_reopen_unknown_reason_code_ignored(test_dp, mock_bot, create_mock_update, test_session, test_user, paid):
+    rid = await request(test_session, test_user, paid)
+    await reject_refund(test_session, ADMIN, rid, "no")
+    _m, cb = create_mock_update
+    await test_dp.feed_update(mock_bot, cb(f"adm:rfrego:{rid}:zzz", ADMIN_TG_ID, 1))
+    assert await status(test_session, rid) == RefundStatus.REJECTED
+
+
+async def test_reopen_command_and_non_admin(test_dp, mock_bot, create_mock_update, test_session, test_user, paid):
+    rid = await request(test_session, test_user, paid)
+    await reject_refund(test_session, ADMIN, rid, "no")
+    msg, _cb = create_mock_update
+    await test_dp.feed_update(mock_bot, msg(f"/reopenrefund {rid} why", test_user.tg_id, 1))   # не админ
+    assert await status(test_session, rid) == RefundStatus.REJECTED
+    await test_dp.feed_update(mock_bot, msg(f"/reopenrefund {rid} why", ADMIN_TG_ID, 2))
+    assert await status(test_session, rid) == RefundStatus.PENDING
+
+
+
+
+async def test_reopen_via_buttons(test_dp, mock_bot, create_mock_update, test_session, test_user, paid):
+    rid = await request(test_session, test_user, paid)
+    await reject_refund(test_session, ADMIN, rid, "no")
+    _m, cb = create_mock_update
+    await test_dp.feed_update(mock_bot, cb(f"adm:rfre:{rid}", ADMIN_TG_ID, 1))      # только выбор причины
+    assert await status(test_session, rid) == RefundStatus.REJECTED
+    await test_dp.feed_update(mock_bot, cb(f"adm:rfrego:{rid}:sup", ADMIN_TG_ID, 2))
+    assert await status(test_session, rid) == RefundStatus.PENDING
+

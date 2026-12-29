@@ -266,3 +266,9 @@ async def refund_send(callback: CallbackQuery, session: AsyncSession, user: Lazy
         await notify(callback.bot, admin_id,
                      f"💸 Refund request #{out.request.id} from user #{db_user.id}",
                      refund_completed(request_id))
+
+
+@billing_router.message(F.refunded_payment)
+async def on_refunded_payment(message: Message) -> None:
+    # Telegram service message regarding a refund: no response required
+    return

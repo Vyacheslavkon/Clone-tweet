@@ -17,7 +17,7 @@ from aiogram.utils.i18n import I18n, I18nMiddleware
 from loguru import logger
 from sqlalchemy import select
 
-from core.models.enums import PlanCode, SubscriptionStatus, PaymentProvider
+from core.models.enums import PlanCode, SubscriptionStatus, PaymentProvider, RefundStatus, PaymentStatus
 from financial_bot.handlers.adding_data import router_data
 from financial_bot.handlers.ai_consultant import ai_router
 from financial_bot.handlers.common import router
@@ -45,7 +45,7 @@ from services.schemas import (
     ReceiptListAnalysisSchema,
     WeeklyAnalysisResponse,
 )
-from core.models.billing import Plan, Subscription, Payment
+from core.models.billing import Plan, Subscription, Payment, RefundRequest
 
 current_file_path = Path(__file__).resolve()
 base_dir = current_file_path.parent.parent.parent
@@ -734,3 +734,26 @@ async def paid(test_session, test_user, pro_plan):
 async def request(session, user, paid):
     out = await create_refund_request(session, user.id, paid.id)
     return out.request.id
+
+
+async def make_requests(session, user, paid):
+    """Заявки в разных статусах. Для одного платежа заявка одна, поэтому платежи создаём по числу заявок."""
+    ids = {}
+    for i, status in enumerate([RefundStatus.PENDING, RefundStatus.REJECTED,
+                                RefundStatus.APPROVED, RefundStatus.REJECTED]):
+        p = Payment(user_id=user.id, subscription_id=paid.subscription_id,
+                    provider=PaymentProvider.TELEGRAM_STARS, external_payment_id=f"x{i}",
+                    amount=Decimal(100), currency="XTR", status=PaymentStatus.SUCCEEDED)
+        session.add(p)
+        await session.flush()
+        r = RefundRequest(payment_id=p.id, user_id=user.id, status=status,
+                          eligibility_ok=True, eligibility_reason="ok")
+        session.add(r)
+        await session.flush()
+        ids.setdefault(status, []).append(r.id)
+    return ids
+
+
+@pytest.fixture
+def gateway():
+    return AsyncMock()                      # refund_fn(tg_id, charge_id)

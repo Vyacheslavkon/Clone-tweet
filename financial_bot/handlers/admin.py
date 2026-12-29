@@ -121,6 +121,7 @@ async def cb_block_do(callback: CallbackQuery, session: AsyncSession, admin_id: 
         await callback.message.edit_text(view[0], reply_markup=view[1])
 
 
+
 @admin_router.callback_query(F.data.startswith("adm:unblock:"))
 async def cb_unblock(callback: CallbackQuery, session: AsyncSession, admin_id: int):
     uid = _uid(callback)
@@ -135,15 +136,6 @@ async def cb_unblock(callback: CallbackQuery, session: AsyncSession, admin_id: i
         await callback.message.edit_text(view[0], reply_markup=view[1])
 
 
-# @admin_router.message(Command("refunds"))
-# async def cmd_refunds(message: Message, session: AsyncSession):
-#     items = await list_open_refunds(session)
-#     if not items:
-#         await message.answer("No open refund requests.")
-#         return
-#
-#     await message.answer("Open refund requests:", reply_markup=get_list_open_refund(items))
-
 
 @admin_router.message(Command("refunds"))
 async def cmd_refunds(message: Message, command: CommandObject, session: AsyncSession):
@@ -152,7 +144,7 @@ async def cmd_refunds(message: Message, command: CommandObject, session: AsyncSe
     if statuses is None:
         await message.answer("Usage: /refunds open|rejected|approved|all")
         return
-    # закрытые заявки интересны в обратном порядке: сначала свежие
+    # Closed requests are of interest in reverse order: the most recent ones first.
     items = await list_refunds(session, statuses, newest_first=key != "open")
     if not items:
         await message.answer(f"No refund requests ({key}).")
@@ -163,7 +155,7 @@ async def cmd_refunds(message: Message, command: CommandObject, session: AsyncSe
 
 # ?
 @admin_router.callback_query(F.data == "adm:rflist")
-async def cb_rflist(callback: CallbackQuery, session: AsyncSession):
+async def cb_rf_list(callback: CallbackQuery, session: AsyncSession):
     items = await list_open_refunds(session)
     if not isinstance(callback.message, Message):
         await callback.answer()

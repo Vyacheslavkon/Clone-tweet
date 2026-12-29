@@ -1,13 +1,20 @@
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import select
 
 from core.models import AdminAudit
 from core.models.billing import PaymentEvent
-from core.models.enums import PlanCode, PaymentProvider
-from services.admin.repositories import find_users, get_user_card, set_user_blocked, list_stuck_events, retry_event
+from core.models.enums import PlanCode, PaymentProvider, RefundStatus
+from financial_bot.handlers.utils import REFUND_FILTERS
+from services.admin.repositories import find_users, get_user_card, set_user_blocked, list_stuck_events, retry_event, \
+    list_refunds, list_open_refunds
 from services.admin.utils import format_card, RetryResult
-from services.billing.repositories import consume_quota, log_admin_action, get_active_subscription
+from services.billing.repositories import consume_quota, log_admin_action, get_active_subscription, reject_refund, \
+    reopen_refund, approve_refund
+from services.billing.utils import DecisionResult
+from tests.test_bot.conftest import make_requests, request
+from tests.test_bot.test_billing.conftest import status
 
 ADMIN = 777
 
@@ -107,3 +114,55 @@ async def test_retry_failure_is_recorded(test_session, test_user, pro_plan):
     await test_session.refresh(ev)
     assert ev.attempts == 11 and ev.last_error and ev.processed_at is None
     assert await get_active_subscription(test_session, test_user.id) is None
+
+
+async def test_list_refunds_filters_by_status(test_session, test_user, paid):
+    ids = await make_requests(test_session, test_user, paid)
+    rejected = await list_refunds(test_session, REFUND_FILTERS["rejected"])
+    assert {r.id for r in rejected} == set(ids[RefundStatus.REJECTED])
+    open_ = await list_open_refunds(test_session)
+    assert [r.id for r in open_] == ids[RefundStatus.PENDING]
+
+
+async def test_list_refunds_order_and_limit(test_session, test_user, paid):
+    ids = await make_requests(test_session, test_user, paid)
+    newest = await list_refunds(test_session, REFUND_FILTERS["rejected"], newest_first=True)
+    assert [r.id for r in newest] == sorted(ids[RefundStatus.REJECTED], reverse=True)
+    assert len(await list_refunds(test_session, REFUND_FILTERS["all"], limit=2)) == 2
+
+
+async def test_list_refunds_empty(test_session):
+    assert await list_refunds(test_session, REFUND_FILTERS["rejected"]) == []
+
+
+async def test_reopen_rejected_returns_to_pending_with_audit(test_session, test_user, paid):
+    rid = await request(test_session, test_user, paid)
+    await reject_refund(test_session, ADMIN, rid, "no")
+    assert await reopen_refund(test_session, ADMIN, rid, "admin mistake") == DecisionResult.DONE
+    assert await status(test_session, rid) == RefundStatus.PENDING
+    audit = await test_session.scalar(select(AdminAudit).where(AdminAudit.action == "refund_reopened"))
+    assert audit.details["reason"] == "admin mistake" and audit.details["previous_note"] == "no"
+
+
+@pytest.mark.parametrize("reason", ["", "   "])
+async def test_reopen_requires_reason(test_session, test_user, paid, reason):
+    rid = await request(test_session, test_user, paid)
+    await reject_refund(test_session, ADMIN, rid, "no")
+    assert await reopen_refund(test_session, ADMIN, rid, reason) == DecisionResult.WRONG_STATE
+    assert await status(test_session, rid) == RefundStatus.REJECTED
+
+
+async def test_reopen_only_from_rejected(test_session, test_user, paid, gateway):
+    rid = await request(test_session, test_user, paid)
+    assert await reopen_refund(test_session, ADMIN, rid, "x") == DecisionResult.WRONG_STATE   # PENDING
+    await approve_refund(test_session, ADMIN, rid, gateway)
+    assert await reopen_refund(test_session, ADMIN, rid, "x") == DecisionResult.WRONG_STATE   # APPROVED
+    assert await reopen_refund(test_session, ADMIN, 999_999, "x") == DecisionResult.NOT_FOUND
+
+
+async def test_reopened_request_can_be_approved(test_session, test_user, paid, gateway):
+    rid = await request(test_session, test_user, paid)
+    await reject_refund(test_session, ADMIN, rid, "no")
+    await reopen_refund(test_session, ADMIN, rid, "support appeal")
+    assert await approve_refund(test_session, ADMIN, rid, gateway) == DecisionResult.DONE
+    gateway.assert_awaited_once()

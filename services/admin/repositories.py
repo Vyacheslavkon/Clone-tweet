@@ -90,20 +90,15 @@ async def get_refund_view(session: AsyncSession, request_id: int,
 
 async def list_refunds(session: AsyncSession, statuses: Sequence[RefundStatus],
                        limit: int = 10, newest_first: bool = False) -> list[RefundRequest]:
-    order = RefundRequest.created_at.desc() if newest_first else RefundRequest.created_at
+    order = (RefundRequest.created_at.desc(), RefundRequest.id.desc()) if newest_first \
+        else (RefundRequest.created_at.asc(), RefundRequest.id.asc())
     return list((await session.scalars(
         select(RefundRequest).where(RefundRequest.status.in_(statuses))
-        .order_by(order).limit(limit))).all())
+        .order_by(*order).limit(limit))).all())
 
 
 async def list_open_refunds(session: AsyncSession, limit: int = 10) -> list[RefundRequest]:
     return await list_refunds(session, [RefundStatus.PENDING, RefundStatus.PROCESSING], limit)
-
-# async def list_open_refunds(session: AsyncSession, limit: int = 10) -> list[RefundRequest]:
-#     return list((await session.scalars(
-#         select(RefundRequest)
-#         .where(RefundRequest.status.in_([RefundStatus.PENDING, RefundStatus.PROCESSING]))
-#         .order_by(RefundRequest.created_at).limit(limit))).all())
 
 
 async def list_stuck_events(session: AsyncSession, limit: int = 10) -> list[PaymentEvent]:

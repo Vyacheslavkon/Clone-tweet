@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from core.models.billing import Plan, PlanCode, Subscription, SubscriptionStatus, Payment, RefundRequest
-from core.models.enums import PaymentProvider
+from core.models.enums import PaymentProvider, RefundStatus, PaymentStatus
 from core.models.user import UserBot
 from datetime import timedelta, datetime, timezone
 from services.billing.utils import utcnow
@@ -109,10 +109,6 @@ async def pro_subscription(real_factory, committed_user):
 #         user_id=test_user.id, plan=pro_plan, amount=Decimal(100), currency="XTR", raw={})
 #     return await test_session.scalar(select(Payment).where(Payment.external_payment_id == "charge-1"))
 
-
-@pytest.fixture
-def gateway():
-    return AsyncMock()                      # refund_fn(tg_id, charge_id)
 
 
 async def status(session, req_id):
