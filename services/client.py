@@ -46,6 +46,7 @@ class AIService:
         chat_backends: list[Backend],
         stt_backends: list[Backend],
         stt_model: str = "whisper-1",
+        on_event=None,  # new (metrics)
     ):
         if not chat_backends:
             raise ValueError("AIService requires at least one chat backend")
@@ -54,6 +55,17 @@ class AIService:
         self.chat_backends = chat_backends
         self.stt_backends = stt_backends
         self.stt_model = stt_model
+        self._on_event = on_event # new (metrics)
+
+    # new (metrics)
+    async def _emit(self, name: str, **labels: str) -> None:
+        if self._on_event is None:
+            return
+        try:
+            await self._on_event(name, **labels)
+        except Exception:  # noqa: PIE786 - телеметрия никогда не ломает запрос
+            logger.opt(exception=True).debug("metrics hook failed")
+
 
     @staticmethod
     async def _with_failover(
@@ -61,26 +73,33 @@ class AIService:
         op: str,
         call: Callable[[Backend], Awaitable[R]],
     ) -> R:
-        """Пробует провайдеров по очереди, пока кто-то не ответит.
+        """It tries providers one by one until one of them responds.
 
-        backends: упорядоченный список (первый основной, остальные резерв).
-        op:       метка операции для логов ("receipt", "analysis", "stt").
-        call:     корутина-функция, принимающая Backend и выполняющая запрос.
-                  Запрос зависит от бэкенда (свой клиент, своё имя модели),
-                  поэтому передаём функцию, а не готовый результат.
+        backends: ordered list (the first is the primary one, the others are backups).
+        op:       operation tag for logs ("receipt", "analysis", "stt").
+        call:     A coroutine function that accepts a `Backend` and executes a request.
+                  The request depends on the backend (it uses a specific client and model name),
+                  which is why we pass a function rather than a pre-computed result.
 
-        Переключаемся только на ошибках доступности. Ошибки запроса
-        (BadRequest, обрезка ответа, валидация) пробрасываются сразу:
-        резерв их не исправит, а расход удвоится.
+        We only switch [to a fallback/backup] in the event of availability errors. Request errors
+        (BadRequest, truncated responses, validation issues) are propagated immediately:
+        a fallback won’t fix them, and it would only double the resource consumption.
         """
         last: Exception | None = None
         for index, backend in enumerate(backends):
+            pos = "primary" if index == 0 else "fallback"
             try:
                 result = await call(backend)
             except Exception as exc:  # noqa: PIE786
                 if not is_failover_error(exc):
+                    # await self._emit("ai_call", op=op, backend=backend.name, position=pos,
+                    #                  outcome="error", error=type(exc).__name__)  # new (metrics)
                     raise
                 last = exc
+
+                # await self._emit("ai_call", op=op, backend=backend.name, position=pos,
+                #                  outcome="fail", error=type(exc).__name__) # new (metrics)
+
                 level = "error" if index == len(backends) - 1 else "warning"
                 logger.log(
                     level.upper(),
@@ -91,6 +110,9 @@ class AIService:
                     err=exc,
                 )
                 continue
+
+            #await self._emit("ai_call", op=op, backend=backend.name, position=pos, outcome="ok") # new (metrics)
+
             if index > 0:
                 logger.warning(
                     "AI {op} served by FALLBACK {name}", op=op, name=backend.name
