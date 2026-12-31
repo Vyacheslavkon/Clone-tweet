@@ -28,8 +28,7 @@ from services.billing.utils import parse_payload, REFUND_WINDOW_DAYS, REFUND_MAX
 
 from services.billing.utils import (utcnow, AccessDecision, DenyReason,
                                     parse_limit, UNLIMITED, period_key, GrantResult)
-
-
+from services.metrics import Metrics
 
 
 async def get_active_subscription(
@@ -304,9 +303,11 @@ async def apply_refund(session: AsyncSession, provider: PaymentProvider, externa
 
 async def refund_unused_quota(user_id: int, metric: str, task_id: str) -> None:
     cache = get_worker_cache_service()
+    metrics = Metrics(cache.client)
     key = f"refund:{task_id}"
     try:
         if not await claim_once(cache.client, key):
+            await metrics.incr("quota_refund", metric=metric, outcome="duplicate")
             return
     except RedisError as e:
         logger.error("Refund skipped, Redis down: {e}", e=e)
@@ -316,8 +317,10 @@ async def refund_unused_quota(user_id: int, metric: str, task_id: str) -> None:
     try:
         await refund_quota(session, user_id, metric)
         await session.commit()
+        await metrics.incr("quota_refund", metric=metric, outcome="ok")
     except SQLAlchemyError:
         logger.exception("Quota refund failed user_id={u} task={t}", u=user_id, t=task_id)
+        await metrics.incr("quota_refund", metric=metric, outcome="db_error")
         try:
             await session.rollback()
             await release_claim(cache.client, key)
@@ -563,3 +566,4 @@ async def reopen_refund(session: AsyncSession, admin_tg_id: int, request_id: int
     req.decided_at = None
     await session.commit()
     return DecisionResult.DONE
+

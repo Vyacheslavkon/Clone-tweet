@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import httpx
 import openai
@@ -38,6 +39,7 @@ from services.analysis_cache import FinancialCacheService
 from services.billing.repositories import apply_payment, create_refund_request
 from services.celery_app import app as celery_app
 from services.client import AIService, Backend, ai_service
+from services.metrics import Metrics
 from services.schemas import (
     MonthlyAnalysisResponse,
     ReceiptAnalysisSchema,
@@ -222,6 +224,7 @@ async def test_dp(dp_with_routers, test_session, test_redis, cache_service, shar
     dp["session_pool"] = test_session
     dp["admin_id"] = 12345678
     dp["session_maker"] = shared_session_maker
+    dp["metrics"] = Metrics(test_redis, prefix=f"t{uuid4().hex}") # new Metrics
 
     yield dp
 
@@ -757,3 +760,4 @@ async def make_requests(session, user, paid):
 @pytest.fixture
 def gateway():
     return AsyncMock()                      # refund_fn(tg_id, charge_id)
+

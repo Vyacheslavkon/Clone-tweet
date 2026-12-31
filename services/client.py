@@ -24,6 +24,7 @@ from services.exceptions import (
     is_failover_error,
 )
 from services.prompts import get_analysis_financial, get_voice_message, language_name
+from services.metrics import metrics_hook
 
 T = TypeVar("T", bound=BaseModel)
 R = TypeVar("R")
@@ -67,12 +68,12 @@ class AIService:
             logger.opt(exception=True).debug("metrics hook failed")
 
 
-    @staticmethod
-    async def _with_failover(
+
+    async def _with_failover(self,
         backends: list[Backend],
         op: str,
         call: Callable[[Backend], Awaitable[R]],
-    ) -> R:
+    ) -> R: # change on method of class for metrics/ test
         """It tries providers one by one until one of them responds.
 
         backends: ordered list (the first is the primary one, the others are backups).
@@ -92,13 +93,13 @@ class AIService:
                 result = await call(backend)
             except Exception as exc:  # noqa: PIE786
                 if not is_failover_error(exc):
-                    # await self._emit("ai_call", op=op, backend=backend.name, position=pos,
-                    #                  outcome="error", error=type(exc).__name__)  # new (metrics)
+                    await self._emit("ai_call", op=op, backend=backend.name, position=pos,
+                                     outcome="error", error=type(exc).__name__)  # new (metrics)
                     raise
                 last = exc
 
-                # await self._emit("ai_call", op=op, backend=backend.name, position=pos,
-                #                  outcome="fail", error=type(exc).__name__) # new (metrics)
+                await self._emit("ai_call", op=op, backend=backend.name, position=pos,
+                                 outcome="fail", error=type(exc).__name__) # new (metrics)
 
                 level = "error" if index == len(backends) - 1 else "warning"
                 logger.log(
@@ -111,7 +112,7 @@ class AIService:
                 )
                 continue
 
-            #await self._emit("ai_call", op=op, backend=backend.name, position=pos, outcome="ok") # new (metrics)
+            await self._emit("ai_call", op=op, backend=backend.name, position=pos, outcome="ok") # new (metrics)
 
             if index > 0:
                 logger.warning(
@@ -358,7 +359,7 @@ def _make_backend(prefix: str, *, openrouter_extras: bool = False) -> Backend | 
     )
 
 
-def build_ai_service() -> AIService:
+def build_ai_service(on_event) -> AIService:
     # os.environ["AI_PRIMARY_MODEL"] = "corrupted_smoke_test_key_123"
     # os.environ["AI_PRIMARY_BASE_URL"] = "https://broken-provider-url-for-test.com"
 
@@ -372,7 +373,8 @@ def build_ai_service() -> AIService:
         raise ValueError("AI_PRIMARY_API_KEY is not set")
 
     backends = [b for b in (primary, fallback) if b is not None]
-    return AIService(chat_backends=backends, stt_backends=backends)
+    return AIService(chat_backends=backends, stt_backends=backends, on_event=on_event) #new metrics
 
 
-ai_service = build_ai_service()
+
+ai_service = build_ai_service(on_event=metrics_hook) # new metrics

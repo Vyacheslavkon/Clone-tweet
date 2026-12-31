@@ -80,8 +80,8 @@ def process_expense_task(
         run_in_worker_loop(
             notify_user_final_failure(chat_id, status_message_id, locale, db_user_id)
         )
-        #run_in_worker_loop(refund_unused_quota(db_user_id, "voice", task_id))
-        run_in_worker_loop(refund_run(state)) # test
+
+        run_in_worker_loop(refund_run(state))
         raise
 
     except Exception as exc:

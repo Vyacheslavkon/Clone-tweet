@@ -32,6 +32,7 @@ from financial_bot.middlewares import (
     BlockedUserMiddleware,
 )
 from services.analysis_cache import FinancialCacheService
+from services.metrics import Metrics
 from services.scheduled import setup_scheduler
 
 
@@ -43,6 +44,7 @@ class Runtime:
     _redis_fsm: Redis = field(repr=False)
     _redis_cache: Redis = field(repr=False)
     _bot_session: AiohttpSession = field(repr=False)
+    _broker_redis: Redis = field(repr=False)
 
     async def close(self) -> None:
         # каждый ресурс закрываем независимо, как в on_worker_shutdown
@@ -51,6 +53,7 @@ class Runtime:
             ("Redis cache", self._redis_cache.aclose),
             ("Bot HTTP session", self._bot_session.close),
             ("DB engine", bot_engine.dispose),
+            ("Broker Redis", self._broker_redis.aclose),
         ):
             try:
                 await closer()
@@ -79,10 +82,13 @@ def build_runtime() -> Runtime:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = Dispatcher(storage=RedisStorage(redis=redis_fsm))
+    broker_redis = Redis.from_url(os.environ["CELERY_BROKER_URL"], decode_responses=True)
 
     dp["admin_id"] = int(ADMIN_ID)
     dp["cache_service"] = FinancialCacheService(redis_client=redis_cache)
     dp["session_maker"] = bot_session_maker
+    dp["metrics"] = Metrics(redis_cache) # new Metrics
+    dp["broker_redis"] = broker_redis
 
     dp.message.outer_middleware(SessionMiddleware(bot_session_maker))
     dp.callback_query.outer_middleware(SessionMiddleware(bot_session_maker))
@@ -115,4 +121,4 @@ def build_runtime() -> Runtime:
     ):
         dp.include_router(r)
 
-    return Runtime(bot, dp, setup_scheduler(), redis_fsm, redis_cache, bot_session)
+    return Runtime(bot, dp, setup_scheduler(), redis_fsm, redis_cache, bot_session, broker_redis)

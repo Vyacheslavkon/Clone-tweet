@@ -19,6 +19,7 @@ from services.billing.repositories import get_active_subscription, \
     store_event, process_event, apply_refund, get_trial_offer, grant_trial, get_sale_plans, \
     latest_refundable_payment, refund_eligibility, create_refund_request  # store_event, process_event
 from services.billing.utils import parse_payload, make_payload, GrantResult, RefundGatewayError, CreateResult
+from services.metrics import Metrics
 
 billing_router = Router()
 
@@ -119,6 +120,7 @@ async def on_paid(
     session: AsyncSession,
     session_maker: async_sessionmaker,
     user: LazyUser,
+    metrics: Metrics
 ) -> None:
     sp = message.successful_payment
     if sp is None:
@@ -128,10 +130,12 @@ async def on_paid(
     try:
         await store_event(
             session_maker, PaymentProvider.TELEGRAM_STARS, charge_id, sp.model_dump(mode="json"))
+        await metrics.incr("payment", outcome="stored")
     except Exception:  # noqa: PIE786 - последняя надежда: хотя бы залогировать идентификаторы
         logger.critical("PAID BUT NOT STORED charge={c} user_tg={u} payload={p}",
                         c=charge_id, u=message.from_user.id if message.from_user else None,
                         p=sp.invoice_payload)
+        await metrics.incr("payment", outcome="store_failed") # new Metrics
         await message.answer(_("Payment received. If access does not appear, contact support."))
         return
 
@@ -148,10 +152,12 @@ async def on_paid(
         await session.commit()
     except Exception:  # noqa: PIE786 - событие сохранено, доберёт сверка
         await session.rollback()
+        await metrics.incr("payment", outcome="stored_not_applied")
         logger.exception("Payment stored, not applied yet: charge={c}", c=charge_id)
         await message.answer(_("Payment received. Activation may take a few minutes."))
         return
 
+    await metrics.incr("payment", outcome="applied")
     await message.answer(_("✅ Subscription activated. Thank you!"))
 
 
@@ -183,13 +189,14 @@ async def approve_refund(callback: CallbackQuery, session: AsyncSession, admin_i
 
 
 @billing_router.callback_query(F.data == "trial:start")
-async def start_trial(callback: CallbackQuery, session: AsyncSession, user: LazyUser) -> None:
+async def start_trial(callback: CallbackQuery, session: AsyncSession, user: LazyUser, metrics: Metrics) -> None:
     await callback.answer()
     db_user = await user.get()
     if db_user is None or not isinstance(callback.message, Message):
         return
     result = await grant_trial(session, db_user.id)
     await session.commit()
+    await metrics.incr("trial", result=result.value) # new Metrics
     text = {
         GrantResult.GRANTED: _("✅ Trial activated. Please repeat your request."),
         GrantResult.ALREADY_USED: _("The trial period was already used."),

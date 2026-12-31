@@ -6,6 +6,8 @@ from loguru import logger
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from services.analysis_cache import get_worker_cache_service
+
 METRICS_TTL = 8 * 24 * 3600
 
 
@@ -56,6 +58,7 @@ class Metrics:
         except RedisError as exc:
             logger.debug("metric {n} dropped: {e}", n=name, e=exc)
 
+
     async def snapshot(self, buckets: int = 2) -> list[Sample]:
         """
 Current and previous hourly buckets. Redis throws an error:
@@ -65,3 +68,8 @@ Current and previous hourly buckets. Redis throws an error:
             for f, v in (await self._r.hgetall(self._key(now - i * 3600))).items():
                 totals[f.decode() if isinstance(f, bytes) else f] += int(v)
         return [_parse(f, v) for f, v in totals.items()]
+
+
+
+async def metrics_hook(name: str, **labels: str) -> None:
+    await Metrics(get_worker_cache_service().client).incr(name, **labels)

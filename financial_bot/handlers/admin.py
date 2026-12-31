@@ -6,6 +6,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, Message
 from loguru import logger
+from redis import Redis
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,11 +19,15 @@ from financial_bot.keyboards.inline import (card_kb, return_user_for_admin,
                                             block_user, admin_rf_kb,
                                             get_list_open_refund, get_conf_ref_by_admin,
                                             get_stuck_events, get_retry_event, get_reason_reopen)
+from financial_bot.tasks.ai import celery_app
 from services.admin.repositories import get_user_card, find_users, set_user_blocked, get_refund_view, list_open_refunds, \
     list_stuck_events, retry_event, list_refunds
 from services.admin.utils import format_card, RetryResult
+from services.analysis_cache import FinancialCacheService
 from services.billing.repositories import log_admin_action, approve_refund, reject_refund, reopen_refund
 from services.billing.utils import DecisionResult
+from services.health import collect_health, format_health
+from services.metrics import Metrics
 from services.utils_pipelines import get_translator
 
 admin_router = Router(name="admin")
@@ -189,7 +194,7 @@ async def cb_rf_confirm(callback: CallbackQuery):
 
 
 @admin_router.callback_query(F.data.startswith("adm:rfgo:"))
-async def cb_rf_go(callback: CallbackQuery, session: AsyncSession, admin_id: int):
+async def cb_rf_go(callback: CallbackQuery, session: AsyncSession, admin_id: int, metrics: Metrics):
     rid = _arg(callback)
     if rid is None or callback.bot is None:
         await callback.answer()
@@ -197,8 +202,11 @@ async def cb_rf_go(callback: CallbackQuery, session: AsyncSession, admin_id: int
     try:
         result = await approve_refund(
             session, admin_id, rid, partial(telegram_refund, callback.bot))
+        await metrics.incr("refund", action="approve", result=result.value) # new Metrics
     except SQLAlchemyError:
         await session.rollback()
+
+        await metrics.incr("refund", result="db_error") # new Metrics
         logger.exception("Refund {id}: money may be returned but DB not finalized", id=rid)
         await callback.answer("Not recorded. Press again in 2 minutes.", show_alert=True)
         return
@@ -222,12 +230,13 @@ async def cb_rf_go(callback: CallbackQuery, session: AsyncSession, admin_id: int
 
 
 @admin_router.callback_query(F.data.startswith("adm:rfno:"))
-async def cb_rf_reject(callback: CallbackQuery, session: AsyncSession, admin_id: int):
+async def cb_rf_reject(callback: CallbackQuery, session: AsyncSession, admin_id: int, metrics: Metrics):
     rid = _arg(callback)
     if rid is None or callback.bot is None:
         await callback.answer()
         return
     result = await reject_refund(session, admin_id, rid, "rejected by admin")
+    await metrics.incr("refund", action="reject", result=result.value) # new Metrics
     await callback.answer("Rejected" if result == DecisionResult.DONE else "Already decided")
     if result == DecisionResult.DONE:
         view = await get_refund_view(session, rid)
@@ -312,3 +321,13 @@ async def cmd_reopen(message: Message, command: CommandObject, session: AsyncSes
         return
     result = await reopen_refund(session, admin_id, int(parts[0]), parts[1])
     await message.answer("Reopened" if result == DecisionResult.DONE else f"Not reopened: {result.value}")
+
+
+
+@admin_router.message(Command("health"))
+async def cmd_health(message: Message, session: AsyncSession, cache_service: FinancialCacheService,
+                     metrics: Metrics, broker_redis: Redis) -> None:
+    lines = await collect_health(session=session, cache_redis=cache_service.client,
+                                 broker=broker_redis, metrics=metrics, bot=message.bot,
+                                 celery_app=celery_app)
+    await message.answer(format_health(lines))

@@ -190,6 +190,7 @@ async def reconcile_events(limit: int = 20) -> None:
                 async with s.begin_nested():
                     await process_event(s, ev)
                 done += 1
+                #await metrics.incr("payment", outcome="applied") # new Metrics
             except Exception as exc:  # noqa: PIE786 - фиксируем причину, продолжаем остальные
                 ev.last_error = str(exc)[:500]
                 logger.error("Payment event {id} failed: {e}", id=ev.id, e=exc)

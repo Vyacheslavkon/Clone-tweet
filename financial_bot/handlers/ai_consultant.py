@@ -36,6 +36,7 @@ from financial_bot.tasks.ai import (
 from services.analysis_cache import FinancialCacheService
 from services.billing.repositories import consume_quota, get_trial_offer
 from services.billing.utils import DenyReason, AccessDecision
+from services.metrics import Metrics
 from services.utils_pipelines import render_detailed_transactions
 from services.billing.utils import reason_text
 
@@ -50,7 +51,7 @@ os.makedirs(TMP_AUDIO_DIR, exist_ok=True)
 
 
 async def answer_denied(message: Message, decision: AccessDecision,
-                        session: AsyncSession, user_id: int) -> None:
+                        session: AsyncSession, user_id: int, metrics: Metrics) -> None:
     flag: bool = False
 
     if decision.reason == DenyReason.NO_SUBSCRIPTION:
@@ -66,7 +67,7 @@ async def answer_denied(message: Message, decision: AccessDecision,
         if decision.reason == DenyReason.QUOTA_EXCEEDED:
             flag = False
 
-
+    await metrics.incr("paywall_denied", reason=decision.reason.value)
     await message.answer(text, reply_markup=offer_trial(flag))
 
 
